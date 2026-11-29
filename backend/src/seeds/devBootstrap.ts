@@ -21,7 +21,8 @@ export const DEV_SEED_USERS: SeedUser[] = [
         revokedScopes: [],
         appRoles: [
             { appId: 'app1', role: 'admin' },
-            { appId: 'app2', role: 'admin' }
+            { appId: 'app2', role: 'admin' },
+            { appId: '3dprinting', role: 'admin' }
         ]
     },
     {
@@ -80,6 +81,24 @@ export const DEV_SEED_APPS: SeedApp[] = [
                 revokedAt: null,
                 revokedBy: null,
                 createdAt: '2026-06-01T00:00:00.000Z'
+            }
+        ]
+    },
+    {
+        id: '3dprinting',
+        name: '3DPrinting',
+        description: 'Impresoras 3D, modelos y trabajos de impresion',
+        createdAt: '2026-10-30T00:00:00.000Z',
+        apiKeys: [
+            {
+                id: 'k3',
+                appId: '3dprinting',
+                apiKey: '3dprinting_dev_key_2026',
+                scopes: ['3dprinting:read:printers', '3dprinting:write:printers', '3dprinting:report:printers'],
+                revoked: false,
+                revokedAt: null,
+                revokedBy: null,
+                createdAt: '2026-10-30T00:00:00.000Z'
             }
         ]
     }

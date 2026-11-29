@@ -33,7 +33,9 @@ export async function resolveRuntimeContext(input: RuntimeResolutionInput): Prom
         ? requestedEnvironment
         : runtimeConfig.defaultEnvironment;
 
-    const requestedDataSourceRaw: DataSource = normalizeDataSource(input.requestedDataSource);
+    const requestedDataSourceRaw: DataSource = input.requestedDataSource
+        ? normalizeDataSource(input.requestedDataSource)
+        : runtimeConfig.defaultDataSource;
     const requestedDataSource: DataSource = runtimeConfig.allowedDataSources.includes(requestedDataSourceRaw)
         ? requestedDataSourceRaw
         : runtimeConfig.defaultDataSource;

@@ -10,5 +10,7 @@ Ver el plan completo en [notas_3dprinting.md](../../../_docs/notas/notas_3dprint
 
 Scaffold Vite + React + TypeScript estricto (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
 
+Detalle de la implementación: [notas_3dprinting_implementacion.md](../../../_docs/notas/notas_3dprinting_implementacion.md).
+
 - `npm run dev` → http://localhost:5174 (proxy `/api` → backend en `:4100`)
 - `npm run build` → typecheck + build

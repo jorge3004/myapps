@@ -24,6 +24,7 @@ export const issueAppToken = async (req: Request, res: Response) => {
         if (!app) return res.status(401).json({ error: 'Invalid API key' });
         const keyObj = (app.apiKeys || []).find(k => k && typeof k.apiKey === 'string' && k.apiKey === apiKey);
         if (!keyObj) return res.status(401).json({ error: 'API key not found in application' });
+        if (keyObj.revoked) return res.status(401).json({ error: 'API key revoked' });
         const payload = {
             type: 'app',
             appId: app.id,

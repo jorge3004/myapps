@@ -1,0 +1,47 @@
+# Shared Platform: Vision and Current State
+
+**Status:** Draft for review
+
+**Scope:** Shared application capabilities, initially supporting JIR3D
+
+## Vision
+
+Provide a shared foundation for a family of applications, beginning with JIR3D. The platform should make it easier to manage users, access, and application permissions consistently without requiring each product to build these capabilities independently.
+
+The platform should support both user authentication and scoped application credentials, including the creation and revocation of API keys. Developers and authorized operators should be able to discover and test documented APIs using tools such as Insomnia.
+
+The current project is called `myapps`; the ecosystem's permanent name and branding remain undecided. A future architecture application is a possibility, not a basis for assuming its requirements today.
+
+## People and initial needs
+
+- **Participants:** Access the applications and resources they are authorized to use.
+- **Operators:** Initially create participant accounts and grant access needed for the JIR3D pilot.
+- **Platform administrators:** Manage applications, users, and permissions. Exact responsibilities and boundaries remain to be defined.
+- **Printer administrators:** May receive limited delegated responsibilities later; the scope and timing of delegation are undecided.
+
+The platform and its applications should support English and Spanish. Language selection, defaults, and responsibility for translating application-specific and third-party content remain open.
+
+## Relationship to JIR3D
+
+JIR3D is the first application expected to rely on the shared platform for accounts and application access. The draft pilot model gives trained participants viewing and basic print controls on assigned printers, while operators can access all pilot printers; additional access requires an explicit grant. How these resource-specific permissions interact with the platform remains to be designed.
+
+The [JIR3D pilot PRD](../jir3d/03-pilot-prd.md) describes product-specific needs. The platform's own journeys and requirements should define the shared capabilities and their boundaries without duplicating printing workflows.
+
+## Current state
+
+The existing `myapps` repository is a monorepo containing a central backend, application-specific components, and shared packages. Existing [system documentation](../DOCUMENTATION.md) describes central user and application management, authentication, authorization, API keys, and auditing. These descriptions and the current code require a focused assessment before they are treated as verified pilot capabilities.
+
+The central backend and the 3D-printing backend are separate components; the OctoPrint plugin runs with OctoPrint. Repository organization alone does not determine whether a component is a monolith or how it is deployed.
+
+The [pending list](../PENDIENTES.md) identifies known gaps, including per-printer permissions in 3DPrinting and migration of the catalog application to central login. It also records credential rotation as a security priority. Existing notes and pending items may need review for currency.
+
+## Initial priorities and open decisions
+
+1. Define the user and administrator journeys needed for the JIR3D pilot: account creation, application access, permission changes, and support.
+2. Decide the boundary between shared application permissions and JIR3D's printer-specific permissions, including future delegation.
+3. Inventory and verify existing behavior, tests, and deployment needs before deciding what to reuse, improve, or replace.
+4. Define security, audit, account recovery, language support, and operational requirements appropriate to the pilot.
+5. Decide how users discover and enter applications, and whether a shared administration interface is needed for the pilot.
+6. Define API-key lifecycle, token and revocation behavior, and a maintainable API documentation and Insomnia testing workflow.
+
+These are areas for discovery, not finalized requirements or a commitment to implement a general-purpose platform before the pilot.

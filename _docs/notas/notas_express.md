@@ -121,3 +121,15 @@ Se separó el antiguo `userController.ts` (≈350 líneas) sin cambiar comportam
 - `if (!userId) return 400` repetidos → `requireParam(req, 'userId')`.
 
 Verificado con `npx tsc --noEmit -p .`, `node --test dist/tests/*.js` (10 pass) y smoke test HTTP. Nota: `npm test` falla por el script (`node --test dist/tests` con directorio no funciona en Node 22), preexistente.
+
+## Flujo de autorización entre aplicaciones
+
+1. El usuario hace `POST /api/auth/login` con `username`, `password` y `appId` al backend principal ([authRoutes.ts](../../backend/src/routes/authRoutes.ts)).
+2. El principal valida la contraseña, calcula los scopes (rol por app + directos − revocados, ver [authorizationService.ts](../../backend/src/services/authorizationService.ts)) y devuelve un JWT firmado con `JWT_SECRET` (1 h).
+3. El frontend envía `Authorization: Bearer <jwt>` a cualquier app.
+4. Cada app verifica firma y expiración, y `requireScope` comprueba que el scope de la ruta esté en el token. No se consulta al principal en cada petición (tokens sin estado).
+
+Límites y mejoras:
+- Todas las apps comparten `JWT_SECRET`: una app comprometida podría firmar tokens falsos. Mejora recomendada: RS256 (clave privada solo en el principal; las apps verifican con la pública).
+- Los scopes quedan fijos hasta que el token expira: quitar un permiso no surte efecto de inmediato.
+- No se recomienda consultar al principal en cada petición (acopla y ralentiza) ni un proveedor externo (Keycloak/Auth0) por ahora.

@@ -1,0 +1,88 @@
+# Shared Platform: Pilot Product Requirements
+
+**Status:** Draft for review
+
+**Scope:** Shared capabilities initially needed for the JIR3D pilot
+
+**References:** [Platform vision](01-vision-and-current-state.md) · [Platform user journeys](02-user-journeys.md) · [JIR3D pilot PRD](../jir3d/03-pilot-prd.md)
+
+This draft describes intended outcomes, not a claim that the current system satisfies them. Open decisions and acceptance criteria require review before implementation.
+
+## 1. Problem and goal
+
+JIR3D and future applications need a consistent way to identify users, manage application access, and authorize integrations. The platform should provide these shared capabilities without requiring each application to implement identity management independently.
+
+The initial goal is to support a small, supervised JIR3D pilot. Broader ecosystem capabilities should be informed by actual needs rather than assumed in advance.
+
+## 2. Users and boundaries
+
+- **Participants:** Sign in and access the applications and resources authorized for them.
+- **Operators:** Initially create participant accounts and grant access needed for the pilot.
+- **Platform administrators:** Manage applications, credentials, and permissions within their authority.
+- **Developers and integration operators:** Discover and test APIs using appropriately scoped credentials.
+- **Printer administrators:** May receive limited delegated responsibilities later; their exact authority is undecided.
+
+The platform is intended to provide shared identity and application access. JIR3D requires per-printer and job permissions; the storage and enforcement boundary between the platform and JIR3D must be designed and verified. Per-printer isolation is required for the pilot, not deferred until afterward.
+
+## 3. Draft requirements
+
+### Accounts and application access
+
+- **PL-01:** Authorized operators can create participant accounts and grant or revoke access to JIR3D. Required account information, credential setup, and recovery remain to be defined.
+- **PL-02:** Participants can authenticate as users and access only applications they are authorized to use. Authentication and authorization failures must be distinguishable without exposing sensitive information.
+- **PL-03:** Permission changes are restricted to authorized actors and recorded for review. The effect of changes on existing sessions remains an open security decision.
+- **PL-16:** Support roles that group common permissions and allow authorized administrators to add or restrict individual permissions when needed. A newly created account has no protected application or resource access by default; it may sign in and view public information. Application access and per-printer access require separate grants. Role definitions, exception precedence, and enforcement remain to be designed.
+- **PL-17:** Use application-scoped roles for application management, alongside separate platform-wide administrator authority. A JIR3D user manager may manage JIR3D access within their assigned permissions, but cannot administer another application or delete a shared platform account without separate authority. A viewer can view authorized printers without controlling them. Printer access remains a separate grant. Exact role permissions and delegation rules remain to be defined.
+- **PL-13:** The proposed account information includes first name and last name for dashboard personalization and a verified email address. A phone number is optional unless needed for a feature such as WhatsApp notifications; support international country codes for Mexico and the United States. Phone verification and the requirements for enabling each messaging channel remain open.
+- **PL-14:** An invitation allowing participants to establish their own password and a forgot-password reset flow are preferred proposals. The delivery method, expiration, security, and recovery procedures remain to be defined.
+
+### Resource access and integrations
+
+- **PL-04:** Coordinate with JIR3D to enforce access to individual printers and jobs. The draft pilot model lets trained participants view status and start an approved print, pause, resume, and cancel on assigned printers. Operators can access pilot printers; additional participant access requires an explicit grant. Printer configuration and access management remain with authorized operators.
+- **PL-15:** When printer access is revoked, block the affected participant's new viewing and control requests immediately, including live updates, even if the participant is signed in. An already-running print continues; an authorized operator may decide whether to pause or cancel it. Enforcement and behavior during network failures require technical design and testing.
+- **PL-05:** Authorized administrators can create, scope, rotate, and revoke application API keys. Keys must be protected and not included in shared examples or source control.
+- **PL-06:** Authorized integrations and testers can exchange an API key for an application token and use it to access permitted endpoints. User and application identities remain distinct; an application token must not automatically grant a user's printer access.
+- **PL-07:** Define token lifetime, browser credential handling, key rotation, and revocation behavior, including the treatment of already-issued tokens. Do not assume revoking a key immediately invalidates an existing token.
+- **PL-18:** When an API key is revoked, block further API requests using tokens issued from that key as soon as the revocation takes effect. Define enforcement, availability and failure behavior, and verify this requirement before deployment; current token issuance alone does not establish that it is met.
+
+### API documentation and testing
+
+- **PL-08:** Maintain an Insomnia-importable machine-readable API definition for relevant platform and application endpoints. OpenAPI is the recommended format, subject to technical design.
+- **PL-09:** Document each endpoint's method, path, inputs, outputs, errors, authentication, and required permissions. New or changed endpoints must update their documentation and testable definition as part of the same change.
+- **PL-10:** Support testing authorized and unauthorized API requests in an appropriate environment without exposing credentials or unintentionally operating physical printers.
+
+### Language and operations
+
+- **PL-11:** Shared platform interfaces support English and Spanish. Language selection, defaults, persistence, and translation boundaries remain to be decided.
+- **PL-12:** Define and implement appropriate audit, credential protection, operational recovery, and access controls before pilot deployment. Audit details and retention remain open.
+
+## 4. Draft acceptance examples
+
+These are examples for review, not a complete test plan:
+
+- An authorized operator can create a participant and grant JIR3D access; an unauthorized actor cannot make that change.
+- A participant assigned printer A cannot view or control printer B without an explicit grant, including through API and live updates.
+- A new account without protected access can sign in and view public information but cannot access protected applications or printers. A role groups its defined permissions without granting unassigned resource access.
+- A JIR3D user manager can manage authorized JIR3D access but cannot manage another application's access or delete a shared account without separate platform authority.
+- After printer access is revoked, the participant cannot make new viewing or control requests or continue receiving its live updates, while an already-running print is not automatically stopped.
+- A valid scoped application credential can obtain a token and access a permitted endpoint; invalid, revoked, or insufficient credentials are rejected as applicable.
+- After an API key is revoked, a token previously issued from that key cannot make further authorized API requests once revocation takes effect.
+- A permission or credential lifecycle change is attributable to an actor in the audit record.
+- A developer can import the maintained API definition into Insomnia and identify the authentication and permissions required for a documented endpoint.
+- An endpoint change is accompanied by updated documentation and definition; how this is checked remains to be designed.
+
+Existing code and documentation require verification against these examples before any claim of completion.
+
+## 5. Existing work and risks
+
+The current backend contains user and application-access routes, role and scope logic, API-key management, and token issuance. See [platform journeys](02-user-journeys.md) and [existing technical documentation](../DOCUMENTATION.md). The [JIR3D inventory](../jir3d/04-current-state-inventory.md) identifies missing per-printer filtering and an in-memory audit log. Previously exposed credentials must be rotated before deployment; see [pending work](../PENDIENTES.md).
+
+## 6. Open decisions
+
+1. Are names required? How are email and, when needed, phone numbers verified? How are invitations and password recovery delivered and secured?
+2. Which specific actions belong to each application and platform role, and how are role permissions, individual additions and restrictions, application access, per-printer access, and eventual delegation combined? Define precedence and enforcement explicitly.
+3. How should printer-access revocation be enforced immediately for active sessions and live updates? How will key revocation block previously issued tokens, and how quickly must other permission changes take effect?
+4. How are browser tokens stored and protected, and how are API keys generated, delivered, stored, rotated, and audited?
+5. Where will the API definition and documentation be published, how will Insomnia import them, and how will synchronization be checked?
+6. What audit events and retention, supported languages and defaults, operational recovery, administrative interface, and consent and messaging-channel rules are required?
+7. Which requirements are already met, which need changes, and how will they be verified before the pilot?

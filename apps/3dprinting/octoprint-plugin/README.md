@@ -11,3 +11,7 @@ Ver el plan en [notas_3dprinting.md](../../../_docs/notas/notas_3dprinting.md).
 Plugin mínimo en [octoprint_myapps3d/__init__.py](./octoprint_myapps3d/__init__.py): al arrancar OctoPrint escribe una línea en el log. Ajustes: `backend_url` y `api_key` (la API key con scopes del backend; no se versiona).
 
 Instalar en el venv de OctoPrint: `pip install -e .` y reiniciar OctoPrint; buscar `MyApps3D: hello world` en `octoprint.log`.
+
+## Cliente de reporte
+
+Reporta estado cada 2 s (imprimiendo) u 8 s (reposo) y ejecuta el comando devuelto. Ajustes: `identity_url` (ej. `http://host:4000/api`), `printing_url` (ej. `http://host:4100/api`), `api_key` (scope `3dprinting:report:printers`), `printer_id`. Tests: `python3 -m unittest discover -s tests -v`. Detalle en [notas_3dprinting_implementacion.md](../../../_docs/notas/notas_3dprinting_implementacion.md).

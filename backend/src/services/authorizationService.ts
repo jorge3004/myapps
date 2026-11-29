@@ -3,8 +3,8 @@ import { AppRole } from '../repositories/userRepository';
 
 export const ROLE_SCOPES: Record<string, string[]> = {
     admin: ['*'],
-    user: ['read:users', 'read:catalogs'],
-    editor: ['read:users', 'write:catalogs']
+    user: ['read:users', 'read:catalogs', 'read:printers', 'read:models'],
+    editor: ['read:users', 'write:catalogs', 'read:printers', 'write:printers', 'read:models']
 };
 
 export interface UserAuthorizationContext {

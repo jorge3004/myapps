@@ -116,3 +116,7 @@ Quedan a propósito (no son secretos): dominios `*.jir3d.com`, IPs privadas `172
 **Acción tuya**: rotar en Thingiverse el token, `CLIENT_SECRET` y app token; cambiar la contraseña de MySQL de producción; asumir expuesta la IP/usuario del servidor. Siguen en el historial de JIR3D.
 
 Lección: el escaneo por patrones no basta; revisar a mano cualquier `*.config.js`, `*.env*` y compose.
+
+## Estado de la migración
+
+Lo ya construido (contrato, CRUD, reporte del plugin, SSE) está en [notas_3dprinting_implementacion.md](./notas_3dprinting_implementacion.md). Este archivo queda solo como análisis de JIR3D y plan.

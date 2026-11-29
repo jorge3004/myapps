@@ -51,3 +51,10 @@ Para cada ejercicio: aplica el "Rompe", corre `tsc`, verifica el código, y apli
 ## Refactor ligado: leer parámetros obligatorios
 
 [controllers/helpers/requestParams.ts](../../backend/src/controllers/helpers/requestParams.ts) (`requireParam`, `requireScopeString`, `validateScope`) valida `req.params`/`req.body` lanzando `Error`; el `catch` del controlador lo convierte en `400 { error }`. Esto evita `if (!userId) return res.status(400)...` repetido y, con `noImplicitReturns`, evita `return;` sueltos.
+
+## `ts-node` no encuentra `req.user` (TS2339) aunque `tsc` compila
+
+- **Síntoma:** `npm run dev` falla con `error TS2339: Property 'user' does not exist on type 'Request<...>'` en un controlador; `tsc --noEmit` pasa sin errores.
+- **Causa:** `req.user` se declara en [express.d.ts](../../backend/src/types/express.d.ts) (aumento de tipos de Express). `tsc` lo incluye por `"include": ["src/**/*"]`, pero `ts-node` solo carga los archivos que se importan, y nadie importa un `.d.ts`.
+- **Arreglo:** en [tsconfig.json](../../backend/tsconfig.json), `"ts-node": { "files": true }` hace que `ts-node` cargue también los archivos de `include`.
+- **Para reproducirlo:** quita esa clave y corre `npm run dev`.

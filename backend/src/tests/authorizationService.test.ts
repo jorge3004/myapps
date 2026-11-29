@@ -21,8 +21,8 @@ const baseUser: User = {
 };
 
 test('ROLE_SCOPES baseline remains defined', () => {
-    assert.deepEqual(ROLE_SCOPES.user, ['read:users', 'read:catalogs']);
-    assert.deepEqual(ROLE_SCOPES.editor, ['read:users', 'write:catalogs']);
+    assert.deepEqual(ROLE_SCOPES.user, ['read:users', 'read:catalogs', 'read:printers', 'read:models']);
+    assert.deepEqual(ROLE_SCOPES.editor, ['read:users', 'write:catalogs', 'read:printers', 'write:printers', 'read:models']);
 });
 
 test('deriveScopes merges role scopes and direct scopes and removes revoked', () => {
