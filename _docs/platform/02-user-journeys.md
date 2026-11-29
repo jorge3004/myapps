@@ -10,15 +10,15 @@ These are proposed journeys, not claims about existing behavior. The platform is
 
 ## People and starting access model
 
-- **Participant:** A trained pilot user who can view status and start an approved print, pause, resume, and cancel on assigned printers.
+- **Participant:** A trained pilot user who by default can view status and start an approved print, pause, resume, and cancel on assigned printers, subject to individual restrictions.
 - **Operator:** Initially creates accounts and grants access; can access all pilot printers.
 - **Printer administrator:** May receive limited delegated responsibilities later. The scope and timing of delegation remain open.
 
 Additional printer access must be explicitly granted. What each role can do, how training readiness is recorded, and how permissions are enforced remain to be defined.
 
-The proposed platform model starts new accounts without protected application or resource access, while allowing sign-in and public information. Roles group common permissions; authorized administrators can also add or restrict individual permissions. Application access and per-printer access are separate grants. Role definitions, exception precedence, and enforcement remain open.
+The proposed platform model starts new accounts without protected application or resource access, while allowing sign-in and public information. Roles group common permissions; authorized administrators can also add or restrict individual permissions. An explicit individual restriction takes precedence over a role permission for the same person, application, resource, and action. Application access and per-printer access are separate grants. Role definitions, administrator and emergency access rules, and enforcement remain open.
 
-Use application-scoped roles alongside separate platform-wide administrator authority. For example, a JIR3D user manager could manage JIR3D access within their permissions, but not another application's access or deletion of a shared platform account without separate authority. A JIR3D viewer can view authorized printers without controlling them. Start with a small set of roles; exact permissions and delegation remain to be defined.
+Use application-scoped roles alongside separate platform-wide administrator authority. A JIR3D user manager can invite or create participants and manage JIR3D access within their authority, but not another application's access or deletion of a shared platform account without separate authority. They can assign participants only to printers they are authorized to manage, and grant only print actions they can personally perform on the same printer. This limit also applies to grants through roles or removal of individual restrictions. They cannot access or assign other printers. For example, a participant may be allowed to pause and cancel without start permission. A JIR3D viewer can view authorized printers without controlling them. Start with a small set of roles; exact permissions and enforcement remain to be defined.
 
 ## 1. Create a participant account and grant JIR3D access
 
@@ -41,7 +41,7 @@ First and last names are proposed for dashboard personalization. Email verificat
 
 1. The operator identifies the participant and the printer.
 2. The operator confirms the participant has completed the required training and readiness assessment.
-3. The operator grants access to the assigned printer, including viewing status and starting approved prints, pausing, resuming, and cancelling under the draft pilot model. Printer configuration and access management remain with authorized operators.
+3. The operator grants access to the assigned printer, with viewing status and starting approved prints, pausing, resuming, and cancelling as the draft default, subject to individual restrictions. Printer configuration and access management remain with authorized operators.
 4. The participant can see and use the printer as authorized; operators retain access to pilot printers.
 5. The permission change is recorded for review.
 
