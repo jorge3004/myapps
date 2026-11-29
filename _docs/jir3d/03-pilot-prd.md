@@ -17,7 +17,7 @@ The pilot should help determine whether beginners can print independently after 
 ## 2. Users and scope
 
 - **Participants:** Trusted individuals, small businesses, schools, and homeschooling families using a loaned or personally owned supported printer.
-- **Operators:** Initially manage access, provide training and support, review requests, prepare and test jobs, and record charges and outcomes.
+- **Operators:** Provide training and support, review requests, prepare and test jobs, control assigned printers, and record charges and outcomes. An operator may separately hold the Access Manager role to manage user access.
 - **Printer administrators:** May receive delegated responsibilities later; their permissions are not yet agreed.
 
 The initial focus is assisted printing with PLA on supported filament printers. The owner has tested the original JIR3D system with an Ender 3 and PLA. Exact supported configurations and Cura profiles require validation. ABS, resin, additional model sources, image-assisted search, and self-service slicing are future research, not commitments for this pilot.
@@ -28,7 +28,7 @@ Each requirement is a draft and must be reviewed against existing behavior, safe
 
 ### Access and training
 
-- **PR-01:** Operators create participant accounts and grant access to specific printers. The pilot's draft default lets trained participants view status and start approved prints, pause, resume, and cancel on assigned printers, subject to individual restrictions; operators can access all pilot printers. Printer configuration and access management remain with authorized operators. Participants can access only their authorized printers and jobs. Any additional access must be explicitly granted.
+- **PR-01:** Authorized Access Managers create participant accounts and grant access to specific printers. The pilot's draft default lets trained participants view status and start approved prints, pause, resume, and cancel on assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. For view-only access, assign Printer User with restrictions on printer controls instead of a separate Viewer role; newly introduced control actions must not automatically become available to view-only users. Printer configuration requires separate authority; Operator alone does not grant access management. Participants can access only their authorized printers and jobs. Any additional access must be explicitly granted.
 - **PR-02:** Participants receive in-person setup and training, including a readiness assessment before operating a printer. Short videos may reinforce topics such as filament replacement, printer connection, and bed leveling.
 - **PR-03:** Define training completion, readiness criteria, adult supervision where relevant, and support arrangements before the pilot.
 
@@ -51,7 +51,8 @@ Each requirement is a draft and must be reviewed against existing behavior, safe
 
 - **PR-13:** Authorized participants and operators can start, pause, resume, and cancel jobs as permitted for the printer and its current state. Confirmations and precise role permissions remain open.
 - **PR-19:** When a participant's access to a printer is revoked, block new viewing and control requests and stop its live updates immediately, including in an active session. An already-running print continues; an authorized operator can decide whether to pause or cancel it. Enforcement and failure handling require technical design and testing.
-- **PR-20:** A JIR3D user manager can assign participants only to printers they are authorized to manage, and grant only print actions they can personally perform on the same printer. This limit also applies when granting access through a role or removing an individual restriction. For example, a participant may be allowed to pause and cancel without being allowed to start. Managers must not gain access to or assign printers outside their authorized set.
+- **PR-20:** A JIR3D Access Manager can assign participants only to printers they are authorized to manage, and grant only print actions they can personally perform on the same printer. This limit also applies when granting access through a role or removing an individual restriction. Access Manager does not automatically grant printer-control permissions. For example, a participant may be allowed to pause and cancel without being allowed to start. Managers must not gain access to or assign printers outside their authorized set.
+- **PR-21:** If an Access Manager loses authority over a printer or an action, participant grants they previously made remain in effect until an authorized person changes or revokes them. The manager cannot make new grants outside their remaining authority.
 - **PR-14:** Participants can view relevant printer and job status; operators can monitor authorized printers and provide support. A camera is an option to evaluate, subject to consent, privacy, access controls, and safe supervision.
 - **PR-15:** Record significant print and permission actions with the actor, action, relevant printer or job, time, and outcome where available. Record failures and support activity for pilot learning without collecting unnecessary personal information.
 

@@ -15,7 +15,7 @@ The current project is called `myapps`; the ecosystem's permanent name and brand
 ## People and initial needs
 
 - **Participants:** Access the applications and resources they are authorized to use.
-- **Operators:** Initially create participant accounts and grant access needed for the JIR3D pilot.
+- **Operators:** Prepare and test jobs, provide support, and control assigned printers. An operator may separately hold the Access Manager role to manage user access.
 - **Platform administrators:** Manage applications, users, and permissions. Exact responsibilities and boundaries remain to be defined.
 - **Printer administrators:** May receive limited delegated responsibilities later; the scope and timing of delegation are undecided.
 
@@ -23,7 +23,7 @@ The platform and its applications should support English and Spanish. Language s
 
 ## Relationship to JIR3D
 
-JIR3D is the first application expected to rely on the shared platform for accounts and application access. The draft pilot model gives trained participants viewing and basic print controls on assigned printers, while operators can access all pilot printers; additional access requires an explicit grant. How these resource-specific permissions interact with the platform remains to be designed.
+JIR3D is the first application expected to rely on the shared platform for accounts and application access. The draft pilot model gives trained participants viewing and basic print controls on assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. How these resource-specific permissions interact with the platform remains to be designed.
 
 The [JIR3D pilot PRD](../jir3d/03-pilot-prd.md) describes product-specific needs. The platform's own journeys and requirements should define the shared capabilities and their boundaries without duplicating printing workflows.
 

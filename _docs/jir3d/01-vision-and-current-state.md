@@ -40,7 +40,7 @@ The target journey is to search for or select a suitable design, add it to a car
 
 In the owner's previous workflow, after a client selected a model and added it to the cart, the owner downloaded and sliced the design, uploaded the resulting G-code, and tested the print on the owner's printer. This hands-on preparation is intended to reduce the technical work required of the client. A successful test does not guarantee a successful or safe print on another printer: compatibility, printer condition, material, and setup still matter.
 
-The proposed pilot keeps this assisted preparation and testing. Operators would initially manage access and provide in-person setup and training, supported by simple instructional videos. Participants and operators would share printer-readiness checks and basic print controls, with actions recorded. Specific permissions and readiness criteria remain to be defined.
+The proposed pilot keeps this assisted preparation and testing. Operators would provide in-person setup and training, supported by simple instructional videos, and could manage access if separately authorized as Access Managers. Participants and operators would share printer-readiness checks and basic print controls, with actions recorded. Specific permissions and readiness criteria remain to be defined.
 
 Thingiverse is the intended initial model source, subject to API availability, terms, and individual model rights. Additional sources, image-assisted search, a repository of original models, AI-generated models, and self-service slicing are future possibilities to research, not established pilot capabilities.
 

@@ -17,7 +17,7 @@ The initial goal is to support a small, supervised JIR3D pilot. Broader ecosyste
 ## 2. Users and boundaries
 
 - **Participants:** Sign in and access the applications and resources authorized for them.
-- **Operators:** Initially create participant accounts and grant access needed for the pilot.
+- **Operators:** Prepare and test jobs, provide support, and control assigned printers. An operator may separately hold the Access Manager role to manage user access.
 - **Platform administrators:** Manage applications, credentials, and permissions within their authority.
 - **Developers and integration operators:** Discover and test APIs using appropriately scoped credentials.
 - **Printer administrators:** May receive limited delegated responsibilities later; their exact authority is undecided.
@@ -28,19 +28,21 @@ The platform is intended to provide shared identity and application access. JIR3
 
 ### Accounts and application access
 
-- **PL-01:** Authorized operators can create participant accounts and grant or revoke access to JIR3D. Required account information, credential setup, and recovery remain to be defined.
+- **PL-01:** Authorized Access Managers can create participant accounts and grant or revoke access to JIR3D. Required account information, credential setup, and recovery remain to be defined.
 - **PL-02:** Participants can authenticate as users and access only applications they are authorized to use. Authentication and authorization failures must be distinguishable without exposing sensitive information.
 - **PL-03:** Permission changes are restricted to authorized actors and recorded for review. The effect of changes on existing sessions remains an open security decision.
 - **PL-16:** Support roles that group common permissions and allow authorized administrators to add or restrict individual permissions when needed. A newly created account has no protected application or resource access by default; it may sign in and view public information. Application access and per-printer access require separate grants. Role definitions and enforcement remain to be designed.
 - **PL-19:** An explicit individual restriction takes precedence over a role permission for the same person, application, resource, and action. Platform-administrator and emergency access rules remain to be defined separately.
-- **PL-17:** Use application-scoped roles for application management, alongside separate platform-wide administrator authority. A JIR3D user manager may manage JIR3D access within their assigned permissions, but cannot administer another application or delete a shared platform account without separate authority. A viewer can view authorized printers without controlling them. Printer access remains a separate grant. Exact role permissions and delegation rules remain to be defined.
-- **PL-20:** A JIR3D user manager can invite or create participant accounts and grant or remove JIR3D access within their authority. They can assign participants only to printers the manager is authorized to manage, and grant only print actions the manager can personally perform on the same printer. This limit also applies when granting access through a role or removing an individual restriction. For example, a participant may be allowed to pause and cancel without being allowed to start. The manager must not gain access to or assign printers outside their own authorized set.
+- **PL-17:** Use application-scoped roles for application management, alongside separate platform-wide administrator authority. The agreed JIR3D role names include **Printer User** for using assigned printers with permitted actions and **Access Manager** for managing JIR3D user access within assigned authority. Access Manager does not automatically grant printer-control permissions. An Access Manager cannot administer another application or delete a shared platform account without separate authority. For the pilot, provide view-only access through Printer User with individual restrictions on printer-control actions rather than a separate Viewer role. View-only users must not gain newly introduced control actions automatically. Printer access remains a separate grant. Exact role permissions and enforcement remain to be defined.
+- **PL-20:** A JIR3D Access Manager can invite or create participant accounts and grant or remove JIR3D access within their authority. They can assign participants only to printers the manager is authorized to manage, and grant only print actions the manager can personally perform on the same printer. This limit also applies when granting access through a role or removing an individual restriction. For example, a participant may be allowed to pause and cancel without being allowed to start. The manager must not gain access to or assign printers outside their own authorized set.
+- **PL-21:** A JIR3D Operator can prepare and test jobs, provide support, and control assigned printers as authorized. Operator does not grant user-access management; a person needs separate authority, such as the Access Manager role. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers.
+- **PL-22:** If an Access Manager loses authority over a printer or an action, existing participant grants they made remain in effect until an authorized person changes or revokes them. The former manager cannot make new grants outside their remaining authority. How grants are reviewed and revoked remains to be defined.
 - **PL-13:** The proposed account information includes first name and last name for dashboard personalization and a verified email address. A phone number is optional unless needed for a feature such as WhatsApp notifications; support international country codes for Mexico and the United States. Phone verification and the requirements for enabling each messaging channel remain open.
 - **PL-14:** An invitation allowing participants to establish their own password and a forgot-password reset flow are preferred proposals. The delivery method, expiration, security, and recovery procedures remain to be defined.
 
 ### Resource access and integrations
 
-- **PL-04:** Coordinate with JIR3D to enforce access to individual printers and jobs. The draft default lets trained participants view status and start an approved print, pause, resume, and cancel on assigned printers, subject to individual restrictions. Operators can access pilot printers; additional participant access requires an explicit grant. Printer configuration and access management remain with authorized operators.
+- **PL-04:** Coordinate with JIR3D to enforce access to individual printers and jobs. The draft default lets trained participants view status and start an approved print, pause, resume, and cancel on assigned printers, subject to individual restrictions. Operator and participant printer access require explicit grants. Printer configuration and access management require separately authorized permissions.
 - **PL-15:** When printer access is revoked, block the affected participant's new viewing and control requests immediately, including live updates, even if the participant is signed in. An already-running print continues; an authorized operator may decide whether to pause or cancel it. Enforcement and behavior during network failures require technical design and testing.
 - **PL-05:** Authorized administrators can create, scope, rotate, and revoke application API keys. Keys must be protected and not included in shared examples or source control.
 - **PL-06:** Authorized integrations and testers can exchange an API key for an application token and use it to access permitted endpoints. User and application identities remain distinct; an application token must not automatically grant a user's printer access.
@@ -62,13 +64,16 @@ The platform is intended to provide shared identity and application access. JIR3
 
 These are examples for review, not a complete test plan:
 
-- An authorized operator can create a participant and grant JIR3D access; an unauthorized actor cannot make that change.
+- An authorized Access Manager can create a participant and grant JIR3D access; an unauthorized actor cannot make that change.
 - A participant assigned printer A cannot view or control printer B without an explicit grant, including through API and live updates.
 - A new account without protected access can sign in and view public information but cannot access protected applications or printers. A role groups its defined permissions without granting unassigned resource access.
 - When a role permits an action but an explicit individual restriction applies to that same person, application, resource, and action, the action is denied.
-- A JIR3D user manager can manage authorized JIR3D access but cannot manage another application's access or delete a shared account without separate platform authority.
+- A view-only Printer User can view an assigned printer but cannot start, pause, resume, or cancel it, or automatically receive a newly introduced control action.
+- A JIR3D Access Manager can manage authorized JIR3D access but cannot manage another application's access or delete a shared account without separate platform authority.
+- An Operator without access-management authority cannot grant user access, and cannot access a newly added printer without an explicit grant.
 - A manager authorized for printers A and B can assign those printers and configure participant actions within their authority, but cannot access or assign printer C. A participant granted pause and cancel without start cannot start a print.
 - A manager who can pause but cannot start on printer A can grant pause, but cannot grant start on A directly, through a role, or by removing a restriction.
+- When a manager loses authority over printer A, a participant's existing grant made by that manager remains effective until separately changed or revoked; the manager cannot make new grants for A.
 - After printer access is revoked, the participant cannot make new viewing or control requests or continue receiving its live updates, while an already-running print is not automatically stopped.
 - A valid scoped application credential can obtain a token and access a permitted endpoint; invalid, revoked, or insufficient credentials are rejected as applicable.
 - After an API key is revoked, a token previously issued from that key cannot make further authorized API requests once revocation takes effect.

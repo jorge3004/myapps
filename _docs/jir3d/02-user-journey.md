@@ -12,7 +12,7 @@ This document describes a proposed pilot experience, not a claim that every step
 - **JIR3D operator:** The person who helps with setup and training, prepares the selected design, and provides the agreed support.
 - **Printer administrator:** A person who may eventually manage a printer and some associated access. The scope of delegation is undecided.
 
-The pilot may include loaned printers and participants' own printers. Operators initially create accounts and grant access. The draft starting model lets trained participants view and use basic print controls on their assigned printers, while operators can access all pilot printers. Additional access must be explicitly granted. Later delegation to printer administrators should be limited and reviewed; exact permissions remain to be defined.
+The pilot may include loaned printers and participants' own printers. Authorized Access Managers create accounts and grant access; operators may hold that role separately. The draft starting model lets trained participants view and use basic print controls on their assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. Additional access must be explicitly granted. Later delegation to printer administrators should be limited and reviewed; exact permissions remain to be defined.
 
 ## Previously described workflow
 

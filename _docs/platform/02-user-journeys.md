@@ -11,21 +11,21 @@ These are proposed journeys, not claims about existing behavior. The platform is
 ## People and starting access model
 
 - **Participant:** A trained pilot user who by default can view status and start an approved print, pause, resume, and cancel on assigned printers, subject to individual restrictions.
-- **Operator:** Initially creates accounts and grants access; can access all pilot printers.
+- **Operator:** Prepares and tests jobs, provides support, and controls assigned printers. An operator may separately hold the Access Manager role to manage user access.
 - **Printer administrator:** May receive limited delegated responsibilities later. The scope and timing of delegation remain open.
 
 Additional printer access must be explicitly granted. What each role can do, how training readiness is recorded, and how permissions are enforced remain to be defined.
 
 The proposed platform model starts new accounts without protected application or resource access, while allowing sign-in and public information. Roles group common permissions; authorized administrators can also add or restrict individual permissions. An explicit individual restriction takes precedence over a role permission for the same person, application, resource, and action. Application access and per-printer access are separate grants. Role definitions, administrator and emergency access rules, and enforcement remain open.
 
-Use application-scoped roles alongside separate platform-wide administrator authority. A JIR3D user manager can invite or create participants and manage JIR3D access within their authority, but not another application's access or deletion of a shared platform account without separate authority. They can assign participants only to printers they are authorized to manage, and grant only print actions they can personally perform on the same printer. This limit also applies to grants through roles or removal of individual restrictions. They cannot access or assign other printers. For example, a participant may be allowed to pause and cancel without start permission. A JIR3D viewer can view authorized printers without controlling them. Start with a small set of roles; exact permissions and enforcement remain to be defined.
+Use application-scoped roles alongside separate platform-wide administrator authority. The agreed JIR3D names include **Printer User** for using assigned printers with permitted actions and **Access Manager** for managing JIR3D user access. Access Manager does not automatically grant printer-control permissions. An Access Manager can invite or create participants and manage JIR3D access within their authority, but not another application's access or deletion of a shared platform account without separate authority. They can assign participants only to printers they are authorized to manage, and grant only print actions they can personally perform on the same printer. This limit also applies to grants through roles or removal of individual restrictions. They cannot access or assign other printers. For example, a participant may be allowed to pause and cancel without start permission. For the pilot, view-only access uses Printer User with individual restrictions on printer controls, rather than a separate Viewer role. Newly introduced controls must not automatically become available to view-only users. Start with a small set of roles; exact permissions and enforcement remain to be defined.
 
 ## 1. Create a participant account and grant JIR3D access
 
 **Goal:** Give a participant an identity and authorized access to JIR3D.
 
-1. An authorized operator starts account creation and enters the required participant details.
-2. The operator grants access to JIR3D.
+1. An authorized Access Manager starts account creation and enters the required participant details.
+2. The Access Manager grants access to JIR3D.
 3. The participant receives a secure way to establish credentials and sign in. An invitation in which the participant sets their own password is preferred, but its delivery and security details are undecided.
 4. The participant signs in and can access JIR3D in English or Spanish, subject to the language behavior ultimately chosen.
 
@@ -39,10 +39,10 @@ First and last names are proposed for dashboard personalization. Email verificat
 
 **Goal:** Allow a trained participant to use an authorized printer without granting access to other printers.
 
-1. The operator identifies the participant and the printer.
-2. The operator confirms the participant has completed the required training and readiness assessment.
-3. The operator grants access to the assigned printer, with viewing status and starting approved prints, pausing, resuming, and cancelling as the draft default, subject to individual restrictions. Printer configuration and access management remain with authorized operators.
-4. The participant can see and use the printer as authorized; operators retain access to pilot printers.
+1. The Access Manager identifies the participant and the printer.
+2. The Access Manager confirms the participant has completed the required training and readiness assessment.
+3. The Access Manager grants access to the assigned printer, with viewing status and starting approved prints, pausing, resuming, and cancelling as the draft default, subject to individual restrictions. Printer configuration requires separate authority.
+4. The participant can see and use the printer as authorized. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers.
 5. The permission change is recorded for review.
 
 **Exceptions to define:** Printer not registered, participant not ready, duplicate access, unavailable printer, and a request for access to an additional printer.
@@ -53,14 +53,16 @@ First and last names are proposed for dashboard personalization. Email verificat
 
 **Goal:** Adjust access when a participant's responsibilities change or access is no longer appropriate.
 
-1. An authorized operator selects the participant and the relevant printer or application access.
-2. The operator reviews the current access and makes an explicitly authorized change or revokes access.
+1. An authorized Access Manager selects the participant and the relevant printer or application access.
+2. The Access Manager reviews the current access and makes an explicitly authorized change or revokes access.
 3. For printer-access revocation, the participant's new viewing and control requests and live updates are blocked immediately, even in an active session, and the change is recorded.
-4. The operator and participant receive any appropriate confirmation; notification requirements remain open.
+4. The Access Manager and participant receive any appropriate confirmation; notification requirements remain open.
 
 **Exceptions to define:** Access revoked while a print is running, inability to apply a change, operator error, and restoration of access.
 
 An already-running print continues after access is revoked; an authorized operator can decide whether to pause or cancel it. How immediate revocation is enforced, how other permission changes affect active sessions and devices, who can restore access, and what audit details and retention are required remain open.
+
+If an Access Manager loses authority over a printer or action, participant grants they previously made remain in effect until an authorized person changes or revokes them. The manager cannot make new grants outside their remaining authority. How existing grants are reviewed and revoked remains to be defined.
 
 ## 4. Create and manage an application API key
 
