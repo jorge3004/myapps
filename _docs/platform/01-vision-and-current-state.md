@@ -16,7 +16,7 @@ The current project is called `myapps`; the ecosystem's permanent name and brand
 
 - **Participants:** Access the applications and resources they are authorized to use.
 - **Operators:** Prepare and test jobs, provide support, and control assigned printers. An operator may separately hold the Access Manager role to manage user access.
-- **Platform administrators:** Manage applications, users, and permissions. Exact responsibilities and boundaries remain to be defined.
+- **Platform administrators:** Manage shared accounts, application registrations, and administrative access across applications within their authority. Application resources require explicit authorization. Exact responsibilities, safeguards, and emergency access remain to be defined.
 - **Printer administrators:** May receive limited delegated responsibilities later; the scope and timing of delegation are undecided.
 
 The platform and its applications should support English and Spanish. Language selection, defaults, and responsibility for translating application-specific and third-party content remain open.
