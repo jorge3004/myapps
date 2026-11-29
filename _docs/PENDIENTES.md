@@ -17,9 +17,9 @@
 - [ ] Frontend: pantalla de búsqueda Thingiverse (migrar desde `_reference/jir3d/REACT/.../thingiverse`), consumiendo `/api/thingiverse/*`.
 - [ ] Repositorio MySQL para impresoras (hoy en memoria) y persistir temperaturas/progreso si se necesita histórico.
 - [ ] Permisos por impresora (BD propia de 3dprinting).
-- [ ] Aislar la lista y el stream de impresoras por usuario y permisos; actualmente el stream envía todas las impresoras a lectores autorizados.
-- [ ] Mejorar la entrega de comandos: la cola en memoria conserva solo el último comando por impresora y lo elimina antes de confirmar su ejecución.
-- [ ] Cargar `.env` antes de evaluar la configuración del backend 3dprinting; `PRINTING_PORT` y la URL de Thingiverse pueden ignorar valores definidos solo en `.env`.
+- [ ] **Bloqueante del piloto:** Aislar la lista y el stream de impresoras por usuario y permisos; actualmente el stream envía todas las impresoras a lectores autorizados.
+- [ ] **Bloqueante del piloto:** Mejorar la entrega de comandos: la cola en memoria conserva solo el último comando por impresora y lo elimina antes de confirmar su ejecución.
+- [ ] **Bloqueante del piloto:** Cargar `.env` antes de evaluar la configuración del backend 3dprinting; `PRINTING_PORT` y la URL de Thingiverse pueden ignorar valores definidos solo en `.env`.
 - [ ] Migrar más piezas desde `_reference/jir3d` (órdenes, subida de archivos, etc.), una por una y documentando.
 - [ ] Probar el plugin en un OctoPrint real (hoy solo con OctoPrint simulado).
 - [ ] Probar el frontend en navegador (solo `npm run build` verificado).
