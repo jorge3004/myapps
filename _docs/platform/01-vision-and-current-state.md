@@ -25,6 +25,8 @@ The platform and its applications should support English and Spanish. Language s
 
 JIR3D is the first application expected to rely on the shared platform for accounts and application access. The draft pilot model gives trained participants viewing and basic print controls on assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. How these resource-specific permissions interact with the platform remains to be designed.
 
+Workspaces are envisioned as a shared platform capability for groups or organizations, starting with JIR3D pilot needs. Platform Administrators and other explicitly authorized users may create workspaces, subject to applicable restrictions. Membership is optional; individuals can use JIR3D without a workspace if they have the necessary grants. An organization may have a customized dashboard; workspace membership does not automatically grant application or printer access. The boundaries and features remain to be defined.
+
 The [JIR3D pilot PRD](../jir3d/03-pilot-prd.md) describes product-specific needs. The platform's own journeys and requirements should define the shared capabilities and their boundaries without duplicating printing workflows.
 
 ## Current state

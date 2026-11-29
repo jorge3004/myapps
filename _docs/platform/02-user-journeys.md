@@ -38,7 +38,9 @@ Use application-scoped roles alongside separate platform-wide administrator auth
 
 **Exceptions to define:** An existing account, incorrect details, unsuccessful sign-in, and account recovery.
 
-An Access Manager can see only JIR3D users within their assigned management scope, not the full platform account directory. They may invite an existing account to JIR3D within their authority without gaining access to its other applications. Define how user scope is established and how invitations protect account privacy.
+An Access Manager can see only JIR3D users within their assigned management scope, not the full platform account directory. They may invite an existing account to JIR3D within their authority without gaining access to its other applications. After an invitee accepts, they enter the inviting manager's JIR3D user-management scope, subject to the manager's authority; application and printer access require separate grants. Define how other user scope is established and how invitations protect account privacy.
+
+Record the inviter, intended recipient, invitation time, and outcome, and link an accepted invitation to the resulting or existing account with its acceptance time. This applies whether or not either person belongs to a workspace. Do not attribute independently registered accounts to an unknown inviter; restrict access to invitation records to authorized people. Retention and privacy details remain open.
 
 First and last names are proposed for dashboard personalization. Email verification is intended for the pilot; a phone number is optional unless needed for a feature such as WhatsApp notifications. Phone entry must support international country codes for Mexico and the United States. Phone verification and the requirements for SMS and WhatsApp remain to be decided. A forgot-password flow is also proposed; required fields, verification, delivery, and recovery procedures remain open.
 
