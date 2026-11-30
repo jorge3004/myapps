@@ -4,7 +4,7 @@ Aquí vivirá el plugin que corre **dentro** del servidor OctoPrint (externo, en
 
 El código se migra por partes, contra un contrato de API tipado definido en el backend. No se instala con el monorepo Node: se empaqueta con `setup.py`/`pyproject.toml` y se instala en OctoPrint (`pip install`).
 
-Ver el plan en [notas_3dprinting.md](../../../_docs/notas/notas_3dprinting.md).
+Ver el análisis histórico en [notas_3dprinting.md](../../../_docs/jir3d/archive/notas_3dprinting.md).
 
 ## Hello world (2026-10-30)
 

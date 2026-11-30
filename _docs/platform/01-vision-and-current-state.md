@@ -12,6 +12,21 @@ The platform should support both user authentication and scoped application cred
 
 The current project is called `myapps`; the ecosystem's permanent name and branding remain undecided. A future architecture application is a possibility, not a basis for assuming its requirements today.
 
+## Proposed entry points
+
+The following addresses illustrate a possible shared domain and navigation model. Domain ownership, availability, final branding, hosting, and exact addresses have not been independently verified or finalized.
+
+| Proposed address | Purpose |
+| --- | --- |
+| `riveraapps.com` | Shared home and personalized application dashboard |
+| `access.riveraapps.com` | Shared access-management interface |
+| `jir3d.riveraapps.com` | JIR3D application |
+| `architecture.riveraapps.com` | Possible future architecture application |
+
+One domain can have multiple subdomains; a separate registered domain for each application is not required. These addresses are navigation examples, not security boundaries. Authorization must be enforced for each application, action, and resource, regardless of the address used.
+
+The shared home could show links to authorized applications, and an application menu could help users move between them. A link or optional redirect to the last visited page is also proposed; its default behavior, privacy, and handling of inaccessible or expired destinations remain open. Dashboard customization beyond the pilot's essentials remains deferred.
+
 ## People and initial needs
 
 - **Participants:** Access the applications and resources they are authorized to use.

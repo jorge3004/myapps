@@ -3,6 +3,8 @@
 **Estado:** active  
 **Ámbito:** Arquitectura, implementación y operación del backend TypeScript principal
 
+> **Referencia de la implementación existente:** Verificar su vigencia contra el código. Las propuestas técnicas futuras deben basarse en los PRD y requisitos técnicos acordados; este documento no define automáticamente el diseño futuro.
+
 ---
 
 ## Tabla de Contenidos
@@ -127,9 +129,11 @@ Un usuario puede tener acceso a una app pero ser bloqueado de recursos específi
 {
   "username": "jorge",
   "password": "jorge123",
-  "appId": "app1"  // opcional, default si no se envía
+  "appId": "app1"
 }
 ```
+
+En la implementación actual, `appId` es obligatorio para usuarios que no son administradores globales. Un administrador global puede iniciar sesión sin `appId`.
 
 **Response (200):**
 ```json
@@ -227,7 +231,7 @@ Middleware `verifyUserToken` extrae y valida el token. Si es inválido/expirado 
       "email": "jorge",
       "role": "admin",
       "scopes": ["*"],
-      "revoked_scopes": []
+      "revokedScopes": []
     }
   ]
 }
@@ -258,7 +262,7 @@ Middleware `verifyUserToken` extrae y valida el token. Si es inválido/expirado 
   "email": "new@example.com",
   "role": "user",
   "scopes": [],
-  "revoked_scopes": []
+  "revokedScopes": []
 }
 ```
 
@@ -273,7 +277,7 @@ Requieren token de usuario. `by-email` y `by-username` exigen el scope `*:read:u
 ### Asignar Usuario a App
 
 **Endpoint:** `POST /api/users/:userId/apps`  
-**Autenticación:** Bearer token (scope: `write:users`)
+**Autenticación:** Bearer token (scope: `write:users` y acceso a la app)
 
 **Request:**
 ```json
@@ -296,7 +300,7 @@ Requieren token de usuario. `by-email` y `by-username` exigen el scope `*:read:u
 ### Remover Usuario de App
 
 **Endpoint:** `DELETE /api/users/:userId/apps/:appId`  
-**Autenticación:** Bearer token (scope: `write:users`)
+**Autenticación:** Bearer token (scope: `write:users` y acceso a la app)
 
 **Response:**
 ```json
@@ -336,12 +340,7 @@ Requieren token de usuario. `by-email` y `by-username` exigen el scope `*:read:u
 
 ### Modelo de Roles → Scopes
 
-```
-ROLE_SCOPES (definido en backend):
-├── admin     → ["*"]
-├── editor    → ["read:users", "write:catalogs"]
-└── user      → ["read:users", "read:catalogs"]
-```
+Los scopes de los roles de la implementación actual están definidos en [authorizationService.ts](../backend/src/services/authorizationService.ts). No son las definiciones de roles del PRD.
 
 **Cálculo de Scopes Efectivos:**
 ```
@@ -351,16 +350,16 @@ Scopes efectivos = (scopes derivados del role + scopes directos) - scopes revoca
 ### Consultar Scopes de Usuario
 
 **Endpoint:** `GET /api/users/:userId/scopes`  
-**Autenticación:** Bearer token (solo el usuario o admin)
+**Autenticación:** Bearer token (el propio usuario o un token con scope global `*`)
 
 **Response:**
 ```json
 {
   "userId": "abc123",
-  "scopesDerivados": ["app1:read:users", "app1:write:catalogs"],
-  "scopesDirectos": ["app1:delete:catalogs"],
-  "scopesRevocados": ["app1:write:catalogs"],
-  "scopesEfectivos": ["app1:read:users", "app1:delete:catalogs"]
+  "derivedScopes": ["app1:read:users", "app1:write:catalogs"],
+  "directScopes": ["app1:delete:catalogs"],
+  "revokedScopes": ["app1:write:catalogs"],
+  "effectiveScopes": ["app1:read:users", "app1:delete:catalogs"]
 }
 ```
 
@@ -507,7 +506,7 @@ Scopes efectivos = (scopes derivados del role + scopes directos) - scopes revoca
 **Endpoint:** `DELETE /api/apps/apikeys/:apiKey`  
 **Autenticación:** Bearer token (role: `admin`)
 
-Revoca la API key en todas las apps donde exista.
+Busca la API key y la revoca en la primera app coincidente; no garantiza procesar otras coincidencias.
 
 ### Revocar API Key (Por App)
 
@@ -526,10 +525,7 @@ El backend soporta cambiar ambiente y fuente de datos sin reiniciar. Se configur
 
 ### Headers Opcionales
 
-```
-x-runtime-env: dev | prod
-x-data-source: mysql | memory
-```
+Consultar los [headers de runtime](ENDPOINTS_GUIDE.md#headers-runtime-opcionales) en la guía de endpoints.
 
 ### Endpoint de Diagnóstico
 
@@ -854,54 +850,7 @@ Los tests son unitarios (no tocan MySQL).
 
 ## Tabla Rápida de Endpoints
 
-> **Nota:** Esta es una referencia visual rápida. Para la lista **completa y detallada** de los 24 endpoints organizados por categoría, ver [ENDPOINTS_GUIDE.md](ENDPOINTS_GUIDE.md).
-
-### Health & Runtime
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| GET | `/health` | No | Health check |
-| GET | `/runtime/status` | No | Diagnostico runtime |
-
-### Autenticación
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| POST | `/auth/login` | No | Login usuario → JWT |
-| POST | `/auth/token` | No | API key → token app |
-
-### Usuarios
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| GET | `/users` | Bearer | Listar usuarios |
-| POST | `/users` | Bearer | Crear usuario |
-| GET | `/users/by-email/:email` | No | Buscar por email |
-| GET | `/users/:userId` | No | Obtener por ID |
-| GET | `/users/:userId/apps` | No | Ver apps accesibles |
-| POST | `/users/:userId/apps` | Bearer | Asignar a app |
-| DELETE | `/users/:userId/apps/:appId` | Bearer | Remover de app |
-
-### Scopes & Permisos
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| GET | `/users/:userId/scopes` | Bearer | Consultar scopes |
-| POST | `/users/:userId/scopes` | Bearer | Agregar scope |
-| DELETE | `/users/:userId/scopes` | Bearer | Remover scope |
-| POST | `/users/:userId/revoked-scopes` | Bearer | Revocar scope |
-| DELETE | `/users/:userId/revoked-scopes` | Bearer | Restaurar scope |
-
-### Aplicaciones
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| GET | `/apps` | Bearer | Listar apps |
-| POST | `/apps` | Bearer (admin) | Crear app |
-| POST | `/apps/:appId/apikeys` | Bearer (admin) | Crear API key |
-| DELETE | `/apps/apikeys/:apiKey` | Bearer (admin) | Revocar API key |
-
-### Auditoría
-| Método | Endpoint | Auth | Descripción |
-|--------|----------|------|-------------|
-| GET | `/audit-logs` | No | Ver logs |
-
-**→ [Ver lista completa y detallada en ENDPOINTS_GUIDE.md](ENDPOINTS_GUIDE.md)**
+Consultar la [guía de endpoints](ENDPOINTS_GUIDE.md), una referencia de la implementación existente que debe verificarse contra el código.
 
 ---
 

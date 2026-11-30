@@ -4,7 +4,7 @@ Vacío a propósito. Pendiente de decidir el stack antes de crear el proyecto (r
 
 Pantallas objetivo: explorar modelos (Thingiverse), detalle del modelo, cola de impresión y estado de impresoras.
 
-Ver el plan completo en [notas_3dprinting.md](../../../_docs/notas/notas_3dprinting.md).
+Ver el análisis histórico en [notas_3dprinting.md](../../../_docs/jir3d/archive/notas_3dprinting.md).
 
 ## Estado (2026-10-30)
 

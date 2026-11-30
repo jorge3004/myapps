@@ -6,7 +6,7 @@ Convencion de esta carpeta:
 - `notas_git.md`: problemas y soluciones practicas de Git/GitHub.
 - `notas_express.md`: rutas, routers y montaje de Express.
 - `notas_typescript.md`: flags estrictos de `tsconfig` y cómo reproducir/corregir cada error.
-- `notas_3dprinting.md`: análisis de JIR3D, integración con OctoPrint y plan de migración de la app 3DPrinting.
+- [Análisis histórico de JIR3D](../jir3d/archive/notas_3dprinting.md): integración con OctoPrint y propuestas de migración anteriores.
 - `notas_3dprinting_implementacion.md`: código ya implementado en `apps/3dprinting` (contrato, endpoints, flujo plugin → backend → frontend).
 - `notas_docker.md`: plan aplazado de Docker (carpeta `docker/` en la raíz).
 - Lista de pendientes global: [../PENDIENTES.md](../PENDIENTES.md).

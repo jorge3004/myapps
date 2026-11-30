@@ -12,7 +12,7 @@ This document describes a proposed pilot experience, not a claim that every step
 - **JIR3D operator:** The person who helps with setup and training, prepares the selected design, and provides the agreed support.
 - **Printer administrator:** A person who may eventually manage a printer and some associated access. The scope of delegation is undecided.
 
-The pilot may include loaned printers and participants' own printers. Authorized Access Managers create accounts and grant access; operators may hold that role separately. The draft starting model lets trained participants view and use basic print controls on their assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. Additional access must be explicitly granted. Later delegation to printer administrators should be limited and reviewed; exact permissions remain to be defined.
+The pilot may include loaned printers and participants' own printers. Authorized Access Managers invite participants to establish or use an account and grant access; operators may hold that role separately. The draft starting model lets trained participants view and use basic print controls on their assigned printers, subject to individual restrictions. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers. Additional access must be explicitly granted. Later delegation to printer administrators should be limited and reviewed; exact permissions remain to be defined.
 
 ## Previously described workflow
 
@@ -26,7 +26,7 @@ The owner reports that the original application could search Thingiverse and add
 
 | Step | Participant | Operator or administrator | Questions to resolve |
 | --- | --- | --- | --- |
-| 1. Get started | Receives access, in-person training, and a readiness assessment. | Creates the account, grants access, helps set up the printer, and assesses readiness. | Define the assessment, adult supervision, support, and any later delegation of access. |
+| 1. Get started | Accepts an invitation, receives access, in-person training, and a readiness assessment. | An authorized Access Manager invites the participant and grants access; the operator helps set up the printer and assesses readiness. | Define the assessment, adult supervision, support, and any later delegation of access. |
 | 2. Find a design | Searches for designs and views Thingiverse results within JIR3D, then selects a design. | Helps identify a design and reviews rights for the intended use. | Confirm API availability, model information, and rights-review process. |
 | 3. Request preparation | Adds the design to a cart for preparation. | Receives a proposed portal or WhatsApp notification and reviews the request. | Define submission, changes, notification channels, and whether a quote is needed. |
 | 4. Prepare and test | Waits for preparation. | Downloads and slices the model, tests a print, records failures, and uploads a compatible prepared job. | Define acceptable quality, compatibility, test records, and how to report problems. |
@@ -65,7 +65,7 @@ In-app notifications are proposed, with WhatsApp notifications for new preparati
 
 ## Existing-system references
 
-- [Original JIR3D analysis](../notas/notas_3dprinting.md) describes the earlier search, cart, printer, and OctoPrint-related components.
+- [Historical JIR3D analysis](archive/notas_3dprinting.md) describes the earlier search, cart, printer, and OctoPrint-related components.
 - [Current implementation notes](../notas/notas_3dprinting_implementacion.md) describe the newer `myapps` 3D-printing components.
 - [Pending work](../PENDIENTES.md) identifies known gaps and security actions.
 

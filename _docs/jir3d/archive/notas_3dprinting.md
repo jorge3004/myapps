@@ -1,6 +1,8 @@
 # Notas 3DPrinting (análisis de JIR3D y plan de migración)
 
-App nueva en [apps/3dprinting/](../../apps/3dprinting): [backend](../../apps/3dprinting/backend), [frontend](../../apps/3dprinting/frontend) (vacío), [octoprint-plugin](../../apps/3dprinting/octoprint-plugin) (vacío). Solo existe `/health` en el backend.
+> **Archivo histórico:** Esta nota conserva el análisis y las propuestas de migración de 2026-10-30. Sus descripciones del estado y sus propuestas pueden estar desactualizadas; no son decisiones vigentes. Ver el [inventario actual](../04-current-state-inventory.md) y el [PRD de JIR3D](../03-pilot-prd.md).
+
+App nueva en [apps/3dprinting/](../../../apps/3dprinting): [backend](../../../apps/3dprinting/backend), [frontend](../../../apps/3dprinting/frontend) (vacío), [octoprint-plugin](../../../apps/3dprinting/octoprint-plugin) (vacío). Solo existe `/health` en el backend.
 
 Objetivo: buscar modelos 3D en Thingiverse, mostrarlos, y mandarlos a imprimir a una impresora con OctoPrint.
 
@@ -40,7 +42,7 @@ El modelo *pull* es bueno: la impresora (detrás de NAT) sale hacia la API, no h
 
 Son dos cosas distintas:
 
-1. **El plugin** (código tuyo, Python): vive en el monorepo en [apps/3dprinting/octoprint-plugin](../../apps/3dprinting/octoprint-plugin). Está acoplado al contrato de la API, así que versionarlos juntos evita desincronía. Se empaqueta y se instala con `pip` en OctoPrint; no participa en los workspaces de npm.
+1. **El plugin** (código tuyo, Python): vive en el monorepo en [apps/3dprinting/octoprint-plugin](../../../apps/3dprinting/octoprint-plugin). Está acoplado al contrato de la API, así que versionarlos juntos evita desincronía. Se empaqueta y se instala con `pip` en OctoPrint; no participa en los workspaces de npm.
 2. **El servidor OctoPrint** (software de terceros en la Raspberry/PC): no se versiona; solo se documenta su despliegue (imagen `octoprint/octoprint`, plugin PSUControl, variables). Si se quiere reproducible, una carpeta `apps/3dprinting/infra/octoprint/` con Dockerfile/compose sin secretos.
 
 Alternativa: dejar el plugin en su repo y traerlo como submódulo. No lo recomiendo: duplica el flujo de trabajo y el contrato cambiaría en dos repos.
@@ -48,7 +50,7 @@ Alternativa: dejar el plugin en su repo y traerlo como submódulo. No lo recomie
 ## Arquitectura objetivo
 
 - Identidad/accesos: reutilizar el backend principal y `packages/user-management` / `application-management`. Cada impresora podría autenticarse con una **API key de app con scopes** (ej. `3dprinting:write:printers`), en vez de un nombre en la URL.
-- Backend 3dprinting (TS estricto, mismo `tsconfig` que [backend/tsconfig.json](../../backend/tsconfig.json)): módulos `thingiverse` (proxy/caché), `printers`, `jobs` (cola de impresión con estados tipados), `octoprint` (contrato del plugin).
+- Backend 3dprinting (TS estricto, mismo `tsconfig` que [backend/tsconfig.json](../../../backend/tsconfig.json)): módulos `thingiverse` (proxy/caché), `printers`, `jobs` (cola de impresión con estados tipados), `octoprint` (contrato del plugin).
 - Contrato tipado compartido (esquemas/OpenAPI) y estados como uniones: `type PrinterCommand = 'print' | 'cancel' | 'level' | 'psu_on' | 'psu_off'`.
 - Estado en vivo al frontend: SSE o WebSocket.
 - Frontend: Vite + React + TS (decisión pendiente).
@@ -97,9 +99,9 @@ Lecciones para la versión nueva (sin implementarlo aún):
 
 ## Referencia física y plugin (2026-10-30)
 
-- Copia de JIR3D en [_reference/jir3d/](../../apps/3dprinting/_reference/README.md) (solo lectura, secretos redactados, sin ADMINER).
-- Plugin hello world: [octoprint-plugin/](../../apps/3dprinting/octoprint-plugin/README.md).
-- Docker: [notas_docker.md](./notas_docker.md).
+- Copia de JIR3D en [_reference/jir3d/](../../../apps/3dprinting/_reference/README.md) (solo lectura, secretos redactados, sin ADMINER).
+- Plugin hello world: [octoprint-plugin/](../../../apps/3dprinting/octoprint-plugin/README.md).
+- Docker: [notas_docker.md](../../notas/notas_docker.md).
 
 ### Auditoría de secretos de `_reference/jir3d` (2026-10-30)
 
@@ -119,4 +121,4 @@ Lección: el escaneo por patrones no basta; revisar a mano cualquier `*.config.j
 
 ## Estado de la migración
 
-Lo ya construido (contrato, CRUD, reporte del plugin, SSE) está en [notas_3dprinting_implementacion.md](./notas_3dprinting_implementacion.md). Este archivo queda solo como análisis de JIR3D y plan.
+Lo ya construido (contrato, CRUD, reporte del plugin, SSE) está en [notas_3dprinting_implementacion.md](../../notas/notas_3dprinting_implementacion.md). Este archivo queda solo como análisis de JIR3D y plan.

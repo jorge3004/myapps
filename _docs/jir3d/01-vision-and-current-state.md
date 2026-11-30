@@ -54,7 +54,7 @@ The owner is considering supplying printers and material to pilot participants a
 
 The original GitHub project is organized as a repository with separate submodules for components including React, Node, and OctoPrint. The owner reports an existing printer dashboard, OctoPrint plugin, Thingiverse integration, and model-search screen, and reports having tested the system with an Ender 3 printer using PLA.
 
-The existing [JIR3D analysis](../notas/notas_3dprinting.md) describes the original components and printing flow. Their precise current behavior and completeness still need to be verified against the relevant repository versions.
+The [historical JIR3D analysis](archive/notas_3dprinting.md) describes the original components and printing flow. Their precise current behavior and completeness still need to be verified against the relevant repository versions.
 
 ### Current `myapps` work
 

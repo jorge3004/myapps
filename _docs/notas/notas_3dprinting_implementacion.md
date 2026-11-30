@@ -1,6 +1,8 @@
 # 3DPrinting: lo que ya está implementado
 
-Documenta el código **nuevo** de `apps/3dprinting`. El análisis del repo original y el plan están en [notas_3dprinting.md](./notas_3dprinting.md); la copia de referencia en [_reference/](../../apps/3dprinting/_reference/README.md).
+> **Notas técnicas históricas:** Estas notas documentan etapas de implementación y pruebas anteriores. Algunas descripciones y próximos pasos pueden estar desactualizados; verificar el código y las pruebas antes de considerarlos vigentes. Ver el [inventario de JIR3D](../jir3d/04-current-state-inventory.md) y la [lista de pendientes](../PENDIENTES.md).
+
+Documenta el código **nuevo** de `apps/3dprinting`. El análisis histórico del repo original y sus propuestas están en [notas_3dprinting.md](../jir3d/archive/notas_3dprinting.md); la copia de referencia en [_reference/](../../apps/3dprinting/_reference/README.md).
 
 ## Paso 1 de migración: contrato y permisos (2026-10-30)
 

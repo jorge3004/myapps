@@ -3,11 +3,13 @@
 **Estado:** active  
 **Ámbito:** Referencia completa de endpoints API
 
+> **Referencia de la implementación existente:** Verificar rutas y permisos contra el código; esta guía no es el contrato aprobado para APIs futuras. Los diseños y contratos nuevos deben seguir los PRD y requisitos técnicos acordados.
+
 ---
 
 ## Información General
 
-**Servidor activo:** [backend/src/index.ts](../../backend/src/index.ts)  
+**Servidor activo:** [backend/src/index.ts](../backend/src/index.ts)
 **Base URL:** `http://localhost:4000/api`  
 **Nota:** Todos los endpoints se prefijan con `/api`. En las tablas siguientes se omite por brevedad.
 
@@ -57,8 +59,10 @@
 | GET | `/users/by-username/:username` | Token + `read:users` | Buscar usuario por username |
 | GET | `/users/:userId` | Token (propio o `read:users`) | Obtener usuario por ID |
 | GET | `/users/:userId/apps` | Token (propio o `read:users`) | Listar apps a las que tiene acceso |
-| POST | `/users/:userId/apps` | Bearer (write:users) | Asignar usuario a app con rol |
-| DELETE | `/users/:userId/apps/:appId` | Bearer (write:users) | Remover usuario de app |
+| POST | `/users/:userId/apps` | Bearer (write:users + acceso a la app) | Asignar usuario a app con rol |
+| DELETE | `/users/:userId/apps/:appId` | Bearer (write:users + acceso a la app) | Remover usuario de app |
+
+**Riesgo actual:** El listado de apps de un usuario puede incluir valores de API keys; su protección es un [bloqueante del piloto](PENDIENTES.md).
 
 ---
 
@@ -66,7 +70,7 @@
 
 | Método | Endpoint | Autenticación | Descripción |
 |--------|----------|---------------|-------------|
-| GET | `/users/:userId/scopes` | Token (propio o admin) | | Consultar scopes derivados, directos, revocados y efectivos |
+| GET | `/users/:userId/scopes` | Token (propio o con scope global `*`) | Consultar scopes derivados, directos, revocados y efectivos |
 | POST | `/users/:userId/scopes` | Token + `write:users` | Agregar scope directo a usuario (formato: `appId:action:resource`) |
 | DELETE | `/users/:userId/scopes` | Token + `write:users` | Remover scope directo de usuario |
 | POST | `/users/:userId/revoked-scopes` | Token + `write:users` | Revocar scope específico (explicit deny) |
@@ -80,9 +84,11 @@
 |--------|----------|---------------|-------------|
 | GET | `/apps` | Bearer | Listar todas las aplicaciones |
 | POST | `/apps` | Bearer (admin) | Crear aplicación nueva |
-| POST | `/apps/:appId/apikeys` | Bearer (admin) | Crear API key para aplicación |
-| POST | `/apps/:appId/apikeys/:apiKey/revoke` | Bearer (admin) | Revocar API key en app específica |
-| DELETE | `/apps/apikeys/:apiKey` | Bearer (admin) | Revocar API key globalmente (todas las apps) |
+| POST | `/apps/:appId/apikeys` | Bearer (admin + acceso a la app) | Crear API key para aplicación |
+| POST | `/apps/:appId/apikeys/:apiKey/revoke` | Bearer (admin + acceso a la app) | Revocar API key en app específica |
+| DELETE | `/apps/apikeys/:apiKey` | Bearer (admin) | Buscar la API key y revocarla en la primera app coincidente |
+
+**Riesgo actual:** El listado de apps puede incluir valores de API keys; su protección es un [bloqueante del piloto](PENDIENTES.md).
 
 ---
 
@@ -91,6 +97,8 @@
 | Método | Endpoint | Autenticación | Descripción |
 |--------|----------|---------------|-------------|
 | GET | `/audit-logs` | No | Obtener eventos de auditoría |
+
+**Riesgo actual:** La ruta no exige autenticación; su protección es un [bloqueante del piloto](PENDIENTES.md).
 
 ---
 
@@ -117,23 +125,15 @@
 
 ### Crear un usuario e inmediatamente darle acceso a una app
 
-1. **Login como admin:** `POST /auth/login` (usuario: `jorge`, password: `jorge123`)
-2. **Crear usuario:** `POST /users` (con email, username, password)
-3. **Asignar a app:** `POST /users/:userId/apps` (appId: `app1`, role: `editor`)
-4. **Verificar:** `GET /users/:userId/apps`
+Ver el [orden de pruebas de usuarios](DOCUMENTATION.md#orden-recomendado-de-pruebas-usuarios).
 
 ### Gestionar permisos granulares
 
-1. **Consultar scopes actuales:** `GET /users/:userId/scopes`
-2. **Agregar permiso específico:** `POST /users/:userId/scopes` (scope: `app1:write:catalogs`)
-3. **Remover permiso:** `DELETE /users/:userId/scopes` (scope: `app1:write:catalogs`)
-4. **Revocar sin remover:** `POST /users/:userId/revoked-scopes` (para deny explícito)
+Ver el [orden de pruebas de scopes](DOCUMENTATION.md#orden-recomendado-de-pruebas-scopes).
 
 ### Generar token desde API key
 
-1. **Obtener API key:** `GET /apps` (en la respuesta, buscar `apiKeys`)
-2. **Intercambiar:** `POST /auth/token` (apiKey en body o header `x-api-key`)
-3. **Usar token:** Incluir en header `Authorization: Bearer <token>`
+Ver la [emisión de token de app](DOCUMENTATION.md#issuance-de-token-de-app-api-key).
 
 ---
 

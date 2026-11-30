@@ -1,8 +1,8 @@
 # Timeline de Implementación
-**Última actualización:** 2026-07-02
+**Estado:** Historial técnico; los hitos reflejan lo registrado en su momento.
 
 ## Objetivo
-Este archivo es la fuente central de historial técnico para saber qué cambió, cuándo cambió y cuál es el estado actual.
+Conservar un historial técnico de cambios y decisiones. No es la fuente de requisitos vigentes ni una verificación del estado actual. Consultar los PRD de [plataforma](platform/03-pilot-prd.md) y [JIR3D](jir3d/03-pilot-prd.md), el [inventario de JIR3D](jir3d/04-current-state-inventory.md) y la [lista de pendientes](PENDIENTES.md).
 
 ## Convenciones
 - Estado de entrada:
@@ -19,26 +19,7 @@ Este archivo es la fuente central de historial técnico para saber qué cambió,
 
 ## Pendientes
 
- - UI de administración (React + TypeScript recomendado)
-   - Crear una aplicación web para administrar apps, usuarios, roles y permisos.
-   - Funcionalidades sugeridas:
-     - Listar y buscar usuarios
-     - Ver y editar roles/scopes de cada usuario
-     - Crear, editar y eliminar apps
-     - Visualizar historial de auditoría
-   - Usar TypeScript en el frontend para mantener la robustez y coherencia de tipos con el backend.
-   - Integrar autenticación JWT y protección de rutas en la UI.
-- Consolidar modelo de acceso por capas:
-  - identity prerequisite (AuthN)
-  - app access gate
-  - resource authorization (AuthZ)
-- Verificar que implementación de auditoría de cambios de permisos esté completa y funcional (registrada en este documento 2026-05-29).
-- Cerrar validacion de auth/login (casos restantes + regresion de app access).
-  -Validar endpoints nuevos de user-app en Insomnia:
-  - alta de acceso
-  - baja de acceso
-  - login posterior por appId
-.
+La lista global de trabajo pendiente está en [PENDIENTES.md](PENDIENTES.md). Los requisitos y decisiones abiertos sobre el modelo de acceso están en el [PRD de plataforma](platform/03-pilot-prd.md).
 
 ---
 
@@ -48,7 +29,7 @@ Este archivo es la fuente central de historial técnico para saber qué cambió,
 - Estado: active
 - Resumen: Esqueleto vacío de `apps/3dprinting` (backend TS con `/health`, frontend y plugin OctoPrint como carpetas documentadas) y análisis de `jorge3004/JIR3D`.
 - Impacto: define qué migrar, qué no y dónde vive el plugin de OctoPrint.
-- Referencias: [notas_3dprinting.md](notas/notas_3dprinting.md)
+- Referencias: [notas_3dprinting.md](jir3d/archive/notas_3dprinting.md)
 
 ### 2026-10-30
 - Estado: active

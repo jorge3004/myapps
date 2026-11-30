@@ -46,7 +46,7 @@ The intended links between cart, uploaded repository file, printer command, and 
 
 ### Printer communication
 
-The owner recalls being advised that the original socket-based printer communication should be improved. The [earlier analysis](../notas/notas_3dprinting.md) describes the plugin sending state to the backend over HTTP and the backend broadcasting updates to frontend clients with Socket.IO; it identifies broadcasting to all clients as a concern and proposes authenticated, per-printer filtering. This is not a conclusion that sockets are inherently unsuitable: the choice of transport and the security and reliability of the implementation should be assessed separately.
+The owner recalls being advised that the original socket-based printer communication should be improved. The [historical analysis](archive/notas_3dprinting.md) describes the plugin sending state to the backend over HTTP and the backend broadcasting updates to frontend clients with Socket.IO; it identifies broadcasting to all clients as a concern and proposes authenticated, per-printer filtering. This is not a conclusion that sockets are inherently unsuitable: the choice of transport and the security and reliability of the implementation should be assessed separately.
 
 The newer implementation uses HTTP for commands and server-sent events (SSE) for browser updates, according to the [implementation notes](../notas/notas_3dprinting_implementacion.md). As observed above, its current stream still needs per-printer filtering. The final communication design remains open and should be validated against pilot requirements and real hardware.
 
