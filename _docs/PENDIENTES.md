@@ -14,6 +14,9 @@
 
 ## Pendientes de desarrollo (3dprinting)
 
+- [ ] **Versión futura:** Permitir que administradores autorizados creen configuraciones reutilizables personalizadas de permisos; fuera del alcance del piloto.
+- [ ] **Versión futura:** Validar automáticamente los metadatos de cada trabajo contra la configuración y capacidades registradas de cada impresora, incluyendo material y límites de temperatura; definir el comportamiento para datos desconocidos o incompatibles y ampliar el soporte a más perfiles/slicers. Evaluar ABS solo como perfil/datos de prueba de compatibilidad; no autorizar impresiones de ABS en el piloto.
+- [ ] **Versión futura:** Evaluar OCR de fotos de etiquetas de filamento para completar automáticamente los datos del material, después de validar el flujo piloto de foto y selección desde catálogo. Mantener confirmación y revisión del Operador para lecturas inciertas.
 - [ ] Frontend: pantalla de búsqueda Thingiverse (migrar desde `_reference/jir3d/REACT/.../thingiverse`), consumiendo `/api/thingiverse/*`.
 - [ ] Repositorio MySQL para impresoras (hoy en memoria) y persistir temperaturas/progreso si se necesita histórico.
 - [ ] Permisos por impresora (BD propia de 3dprinting).
