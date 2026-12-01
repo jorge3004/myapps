@@ -110,7 +110,7 @@ For example, a school workspace could be used with JIR3D and a future architectu
 
 ### Language and operations
 
-- **PL-11:** Shared platform interfaces support English and Spanish. Language selection, defaults, persistence, and translation boundaries remain to be decided.
+- **PL-11:** Shared platform interfaces support English and Spanish. Start with the browser or device language when supported; otherwise ask the user to choose. Let a signed-in user choose and save a language preference to their account, and use that preference when signed in. Define signed-out behavior and translation boundaries.
 - **PL-12:** Define and implement appropriate audit, credential protection, operational recovery, and access controls before pilot deployment. Audit details and retention remain open.
 
 ## 4. Draft acceptance examples
@@ -176,5 +176,5 @@ The current backend contains user and application-access routes, role and scope 
 3. How should printer-access revocation be enforced immediately for active sessions and live updates? How will key revocation block previously issued tokens, and how quickly must other permission changes take effect?
 4. How are browser tokens stored and protected, and how are API keys generated, delivered, stored, rotated, and audited?
 5. Where will the API definition and documentation be published, how will Insomnia import them, and how will synchronization be checked?
-6. What audit events and retention, supported languages and defaults, operational recovery, administrative interface, and consent and messaging-channel rules are required?
+6. What audit events and retention, signed-out language behavior and translation boundaries, operational recovery, administrative interface, and consent and messaging-channel rules are required?
 7. Which requirements are already met, which need changes, and how will they be verified before the pilot?

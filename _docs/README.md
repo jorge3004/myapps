@@ -2,8 +2,8 @@
 
 ## Product documentation
 
-- **Shared platform:** [Vision and current state](platform/01-vision-and-current-state.md), [user journeys](platform/02-user-journeys.md), and [pilot PRD](platform/03-pilot-prd.md).
-- **JIR3D:** [Vision and current state](jir3d/01-vision-and-current-state.md), [user journey](jir3d/02-user-journey.md), [pilot PRD](jir3d/03-pilot-prd.md), and [current-state inventory](jir3d/04-current-state-inventory.md).
+- **Shared platform:** [Vision and current state](platform/01-vision-and-current-state.md), [user journeys](platform/02-user-journeys.md), [pilot PRD](platform/03-pilot-prd.md), and [initial technical requirements](platform/04-pilot-technical-requirements.md).
+- **JIR3D:** [Vision and current state](jir3d/01-vision-and-current-state.md), [user journey](jir3d/02-user-journey.md), [pilot PRD](jir3d/03-pilot-prd.md), [current-state inventory](jir3d/04-current-state-inventory.md), and [initial technical requirements](jir3d/05-pilot-technical-requirements.md).
 
 The PRDs are drafts describing intended outcomes, not proof of implementation. Future technical designs and API contracts should follow the agreed product and technical requirements.
 
