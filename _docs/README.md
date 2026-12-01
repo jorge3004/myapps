@@ -9,6 +9,7 @@ The PRDs are drafts describing intended outcomes, not proof of implementation. F
 
 ## Shared work and references
 
+- [System roles and access overview](system-roles.md): cross-platform and JIR3D roles, scopes, and access boundaries.
 - [Pending work](PENDIENTES.md): the global list of open tasks.
 - [System documentation](DOCUMENTATION.md) and [endpoint guide](ENDPOINTS_GUIDE.md): references for the existing implementation; verify them against the code.
 - [Learning notes](notas/README.md): shared notes on technologies and troubleshooting.

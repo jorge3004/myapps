@@ -20,7 +20,7 @@ For an administrator using a password and authenticator app, provide protected s
 
 For last-resort recovery, the proposed owner-controlled procedure uses a separate recovery email to initiate recovery and a separately stored offline secret as additional proof. Email alone must not restore administrator access. Record recovery and require MFA enrollment again. The secret lifecycle, verification, passkey recovery, and recovery if the secret is also lost remain to be designed before the pilot.
 
-Additional printer access must be explicitly granted. What each role can do, how training readiness is recorded, and how permissions are enforced remain to be defined.
+Additional printer access must be explicitly granted. The JIR3D PRD defines the draft role and readiness rules; their enforcement and remaining details are still to be designed.
 
 The proposed platform model starts new accounts without protected application or resource access, while allowing sign-in and public information. Roles group common permissions; authorized administrators can also add or restrict individual permissions. An explicit individual restriction takes precedence over a permission for the same person, application, resource, and action, including for a Platform Administrator. Application access and per-printer access are separate grants. Role definitions, emergency access rules, and enforcement remain open.
 
@@ -37,7 +37,7 @@ Use application-scoped roles alongside separate platform-wide and workspace-scop
 
 **Exceptions to define:** An existing account with an unverified email, incorrect details, unsuccessful sign-in, and account recovery.
 
-An Access Manager can see only JIR3D users within their assigned management scope, not the full platform account directory. They may invite an existing account to JIR3D within their authority without gaining access to its other applications. After an invitee accepts, they enter the inviting manager's JIR3D user-management scope, subject to the manager's authority and PR-22's reassignment exception. For the pilot, an authorized Platform Administrator may directly assign an existing JIR3D user to another manager's scope without a new invitation; record the assignment. Application and printer access require separate grants. Define how invitations protect account privacy.
+An Access Manager can see only JIR3D users within their assigned management scope, not the full platform account directory. They may invite an existing account to JIR3D within their authority without gaining access to its other applications. After an invitee accepts, they enter the inviting manager's JIR3D user-management scope, subject to the manager's authority and PR-22's reassignment exception. For the pilot, an authorized Platform Administrator may directly assign an existing JIR3D user to another manager's scope without a new invitation; record the assignment. Application and printer access require separate grants. Invitation privacy outcomes are specified in PL-14; implementation details remain to be designed.
 
 Record the inviter, intended recipient, invitation time, and outcome, and link an accepted invitation to the resulting or existing account with its acceptance time. This applies whether or not either person belongs to a workspace. Do not attribute independently registered accounts to an unknown inviter; restrict access to invitation records to authorized people. Retention and privacy details remain open.
 
@@ -52,14 +52,14 @@ When a user changes their verified email, require reauthentication with their pa
 **Goal:** Allow a trained participant to use an authorized printer without granting access to other printers.
 
 1. The Access Manager identifies the participant and the printer.
-2. The Access Manager confirms the participant has completed the required training and readiness assessment.
+2. The Access Manager checks the participant's training and readiness for the printer and relevant actions; controls remain unavailable until their readiness requirements are met.
 3. The Access Manager grants access to the assigned printer, with viewing status and starting approved prints, pausing, resuming, and cancelling as the draft default, subject to individual restrictions. Printer configuration requires separate authority.
 4. The participant can see and use the printer as authorized. Operators may be explicitly assigned all pilot printers without automatically receiving access to future printers.
 5. The permission change is recorded for review.
 
 **Exceptions to define:** Printer not registered, participant not ready, duplicate access, unavailable printer, and a request for access to an additional printer.
 
-**Open decisions:** Whether viewing can be granted before control; who records and verifies readiness; action confirmations; and how permission changes are reflected in active sessions.
+**Open decisions:** Remaining action confirmations, readiness assessment criteria, and the enforcement of permission changes in active sessions. Viewing before training and the draft readiness-record rules are specified in PR-01 and PR-02.
 
 ## 3. Change or revoke access
 
@@ -74,7 +74,7 @@ When a user changes their verified email, require reauthentication with their pa
 
 An already-running print continues after access is revoked; an authorized operator can decide whether to pause or cancel it. How immediate revocation is enforced, how other permission changes affect active sessions and devices, who can restore access, and what audit details and retention are required remain open.
 
-If an Access Manager loses authority over a printer or action, participant grants they previously made remain in effect until an authorized person changes or revokes them. The manager cannot make new grants outside their remaining authority. How existing grants are reviewed and revoked remains to be defined.
+If an Access Manager loses authority over a printer or action, participant grants they previously made remain in effect until an authorized person changes or revokes them. The manager cannot make new grants outside their remaining authority. PR-21 defines the pending grant review; workflow and enforcement details remain to be designed.
 
 ## 4. Create and manage an application API key
 
