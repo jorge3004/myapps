@@ -26,6 +26,12 @@ The proposed platform model starts new accounts without protected application or
 
 Use application-scoped roles alongside separate platform-wide and workspace-scoped authority. A person may hold independently scoped roles in multiple applications; similarly named roles in different applications do not automatically share permissions. Workspaces are shared across applications but do not automatically grant application or resource access. The journeys below use JIR3D examples; its roles, delegation limits, and printer-specific rules are defined in the [JIR3D pilot PRD](../jir3d/03-pilot-prd.md). The representation and enforcement of combined scopes remain to be designed.
 
+### Enter an application
+
+A person can sign in through the shared portal or directly to JIR3D with the same Rivera Ideas account. A direct JIR3D entry identifies the destination as "JIR3D by Rivera Ideas"; required authentication, verification, MFA, and access checks still apply. Without a specific destination, portal sign-in opens the sole available application, offers a choice among multiple available applications, or shows an empty state. A deliberate portal visit remains in the portal, including for authorized administration.
+
+After sign-in, return to a specifically requested page when permitted; an unauthorized request shows an appropriate access-unavailable state. When entering an application without a specific page, restore an available and authorized last-visited page or use a safe application starting page. Returning must not repeat a state-changing action. See PL-52 through PL-54 in the [platform PRD](03-pilot-prd.md); remembered-page retention, privacy, and cross-device behavior remain open.
+
 ## 1. Create a participant account and grant JIR3D access
 
 **Goal:** Give a participant an identity and authorized access to JIR3D.

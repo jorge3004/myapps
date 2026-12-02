@@ -25,7 +25,7 @@ The owner reports purchasing `riveraideas.com` as the working shared domain. The
 
 One domain can have multiple subdomains; a separate registered domain for each application is not required. These addresses are navigation examples, not security boundaries. Authorization must be enforced for each application, action, and resource, regardless of the address used.
 
-The shared home could show links to authorized applications, and an application menu could help users move between them. A link or optional redirect to the last visited page is also proposed; its default behavior, privacy, and handling of inaccessible or expired destinations remain open. Dashboard customization beyond the pilot's essentials remains deferred.
+Users can enter through the shared portal or directly through an application using the shared account. The agreed navigation rules for a single available application, the application selector, explicit portal visits, and returning to a requested or last-visited page are described in [PL-52 and PL-53](03-pilot-prd.md). Retention, privacy, cross-device behavior, and sensitive or expired destinations remain open. Dashboard customization beyond the pilot's essentials remains deferred.
 
 ## People and initial needs
 

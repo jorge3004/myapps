@@ -15,6 +15,7 @@ These are intended requirements and planning choices, not evidence that the curr
 - Support the main pilot workflows on phone and desktop/laptop browsers. Test Chrome, Safari on iPhone, Edge, and Firefox; exact supported versions and operating systems remain to be defined.
 - Support English and Spanish and the language selection described in PL-11. Define signed-out preference handling and translation boundaries.
 - The owner reports purchasing `riveraideas.com` as the working umbrella domain. `jir3d.riveraideas.com` is a proposed JIR3D address, not a confirmed configuration. DNS, HTTPS, deployment addresses, any redirects, and trademark research remain open.
+- Design and verify the entry and page-return behavior in PL-52 and PL-53. Validate return destinations against configured application routes, recheck current authorization, and prevent external redirect abuse or replay of state-changing actions. Decide remembered-page retention, privacy, sensitive destination handling, and cross-device behavior before implementation.
 
 ### Environment strategy
 
