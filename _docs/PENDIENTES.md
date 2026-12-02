@@ -9,6 +9,7 @@
 - [ ] **Ejecutar en MySQL** [20261030_seed_3dprinting_app.sql](../backend/migrations/20261030_seed_3dprinting_app.sql) (antes generar la API key y sustituir `@plugin_key`; instrucciones en el archivo).
 - [ ] **Crear `apps/3dprinting/backend/.env`** con `THINGIVERSE_APP_TOKEN` real (ver `sample.env`).
 - [ ] **Thingiverse da 403** (cabecera, `access_token` y sin token): el token del `.env` no es válido. Generar un App Token nuevo en thingiverse.com/apps, ponerlo en `THINGIVERSE_APP_TOKEN`, reiniciar y reintentar `curl .../api/thingiverse/search/benchy`. Si persiste: probar cabecera `User-Agent`.
+- [ ] Investigar marcas similares a **Rivera Ideas** en Estados Unidos y México; la compra de `riveraideas.com` no confirma derechos de marca.
 - [ ] Revisar los cambios de documentación actuales y acordar un checkpoint; hacer commit y push solo con aprobación.
 - [ ] (Opcional) Borrar el clon `~/JIR3D`.
 
@@ -30,6 +31,8 @@
 
 ## Pendientes de plataforma
 
+- [ ] Diseñar y verificar los ambientes de desarrollo, prueba y producción y el selector con permiso explícito, separación de datos y efectos, y acceso independiente a cada destino; evaluar subdominios y creación de ambientes.
+- [ ] Definir y verificar la configuración de `riveraideas.com` y el subdominio propuesto `jir3d.riveraideas.com`, incluidos DNS, HTTPS, direcciones de despliegue y correo.
 - [ ] Decidir el alcance de la interfaz de administración para el piloto; ver las decisiones abiertas del [PRD de plataforma](./platform/03-pilot-prd.md).
 - [ ] Verificar y completar la auditoría de cambios de permisos conforme a los requisitos acordados; la implementación actual requiere evaluación.
 - [ ] **Bloqueante del piloto:** Proteger el endpoint de auditoría y verificar que solo personas autorizadas puedan consultar sus registros; la ruta actual no exige autenticación.

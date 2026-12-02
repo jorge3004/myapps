@@ -14,14 +14,22 @@ These are intended requirements and planning choices, not evidence that the curr
 - Start with the existing HostGator frontend and MySQL hosting and the existing DigitalOcean backend Droplet. The owner reports a $6/month Droplet with 1 vCPU, 1 GB RAM, and 10 GB disk. Measure capacity and reliability before deciding whether to upgrade or migrate.
 - Support the main pilot workflows on phone and desktop/laptop browsers. Test Chrome, Safari on iPhone, Edge, and Firefox; exact supported versions and operating systems remain to be defined.
 - Support English and Spanish and the language selection described in PL-11. Define signed-out preference handling and translation boundaries.
-- A future umbrella domain is under consideration, but its name, ownership, deployment addresses, and any redirects remain open.
+- The owner reports purchasing `riveraideas.com` as the working umbrella domain. `jir3d.riveraideas.com` is a proposed JIR3D address, not a confirmed configuration. DNS, HTTPS, deployment addresses, any redirects, and trademark research remain open.
+
+### Environment strategy
+
+- Start with the existing HostGator and DigitalOcean services. Plan for a development environment using server memory without MySQL, a test environment with its own MySQL database, and a production environment with a separate MySQL database when ready to deploy. Support adding configured environments; creation and provisioning methods remain open.
+- In-memory data may be lost when the process restarts and does not verify MySQL-specific behavior. Use non-production data for development and tests. Verify database credentials and access boundaries so development and test cannot read or modify production data.
+- Implement the explicitly granted switcher permission and independent destination access checks in PL-50. Server-side enforcement must not trust a browser-selected environment or merely hide a control. Use distinct environment configuration and credentials; prevent cross-environment printer commands and real email from development and test. Define file storage, sessions, API credentials, and other external integrations per environment.
+- Consider separate subdomains such as `test.jir3d.riveraideas.com` for test and `jir3d.riveraideas.com` for production. These are examples, not configured addresses. Verify DNS, HTTPS certificate coverage, routing, and hosting support; local development need not have a public address. A distinct address and visible environment indicator help prevent mistakes but do not by themselves enforce isolation.
+- The existing catalog runtime selector and central backend require evaluation; they are not evidence of isolated environments. Confirm resource limits and costs on existing hosting, and test that a failed or unavailable environment does not silently redirect operations to production.
 
 ## 2. Deployment, access, and email
 
 - Start with manual deployment. Verify HostGator's supported secure transfer methods; do not assume the former FTP workflow is encrypted. Use a secure administrative connection for the backend. Document release verification and a tested rollback process, including how database changes are handled.
 - DBeaver and Insomnia may remain in use. Determine a secure database administration path without requiring public MySQL exposure. The existing DBeaver connection method is unknown.
 - Maintain the Insomnia-importable API definition and endpoint documentation required by PL-08 through PL-10. OpenAPI is recommended but not yet selected.
-- Investigate Resend as the leading candidate for application email, subject to verification, deliverability tests, and cost review. The preferred sending domain is the future umbrella domain, if acquired. Define handling for failed invitations, password recovery, and security notifications; do not represent an unconfirmed delivery as successful.
+- Investigate Resend as the leading candidate for application email, subject to verification, deliverability tests, and cost review. The preferred sending domain is the working umbrella domain; the exact sending address and configuration remain open. Define handling for failed invitations, password recovery, and security notifications; do not represent an unconfirmed delivery as successful.
 - Keep secrets out of source code and operational logs. Rotate previously exposed credentials before deployment; see the [pending work](../PENDIENTES.md).
 
 ## 3. Monitoring and operational visibility
@@ -42,7 +50,7 @@ These are intended requirements and planning choices, not evidence that the curr
 ## 5. Open technical decisions and verification
 
 - Budget and full cost model, including existing hosting, backups, email, support, domains, monitoring, any test environment, and cellular service.
-- Test environment strategy, secure deployment mechanism, resource sizing, backend configuration, and specific backup and restore implementation.
+- Environment provisioning and access design, secure deployment mechanism, resource sizing, backend configuration, and specific backup and restore implementation.
 - Database access method, monitoring providers and metrics, incident alert channels and thresholds, and how six-month incident history is retained.
 - Recovery objectives and who will respond and restore service; validate targets by exercising the complete process, not merely by enabling backups.
 - Email provider and sending domain, supported browser versions, signed-out language behavior, and application-specific translation boundaries.

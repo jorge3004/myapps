@@ -10,18 +10,18 @@ Provide a shared foundation for a family of applications, beginning with JIR3D. 
 
 The platform should support both user authentication and scoped application credentials, including the creation and revocation of API keys. Developers and authorized operators should be able to discover and test documented APIs using tools such as Insomnia.
 
-The current project is called `myapps`; the ecosystem's permanent name and branding remain undecided. A future architecture application is a possibility, not a basis for assuming its requirements today.
+The current project is called `myapps`; Rivera Ideas is the working ecosystem name, and permanent branding remains undecided. A future architecture application is a possibility, not a basis for assuming its requirements today.
 
 ## Proposed entry points
 
-The following addresses illustrate a possible shared domain and navigation model. Domain ownership, availability, final branding, hosting, and exact addresses have not been independently verified or finalized.
+The owner reports purchasing `riveraideas.com` as the working shared domain. The following addresses illustrate a possible navigation model; hosting, subdomain configuration, final branding, and exact addresses remain unverified or undecided.
 
 | Proposed address | Purpose |
 | --- | --- |
-| `riveraapps.com` | Shared home and personalized application dashboard |
-| `access.riveraapps.com` | Shared access-management interface |
-| `jir3d.riveraapps.com` | JIR3D application |
-| `architecture.riveraapps.com` | Possible future architecture application |
+| `riveraideas.com` | Shared home and personalized application dashboard |
+| `access.riveraideas.com` | Shared access-management interface |
+| `jir3d.riveraideas.com` | JIR3D application |
+| `architecture.riveraideas.com` | Possible future architecture application |
 
 One domain can have multiple subdomains; a separate registered domain for each application is not required. These addresses are navigation examples, not security boundaries. Authorization must be enforced for each application, action, and resource, regardless of the address used.
 

@@ -31,7 +31,7 @@ Each application defines its own roles, actions, and resource rules. Roles with 
 
 | Term | Meaning | Example |
 | --- | --- | --- |
-| Domain or address | Where someone navigates in a browser; it is not an authorization boundary. | `jir3d.riveraapps.com` (proposed) |
+| Domain or address | Where someone navigates in a browser; it is not an authorization boundary. | `jir3d.riveraideas.com` (proposed) |
 | Application | A product that provides features and defines its own roles and actions. | JIR3D |
 | Workspace | An optional shared area for a group or organization; it can be used by multiple applications and does not itself grant application or resource access. | A school's workspace |
 | Role | A named grouping of permissions within a scope. | Workspace Manager |
@@ -107,6 +107,8 @@ For example, a school workspace could be used with JIR3D and a future architectu
 - **PL-08:** Maintain an Insomnia-importable machine-readable API definition for relevant platform and application endpoints. OpenAPI is the recommended format, subject to technical design.
 - **PL-09:** Document each endpoint's method, path, inputs, outputs, errors, authentication, and required permissions. New or changed endpoints must update their documentation and testable definition as part of the same change.
 - **PL-10:** Support testing authorized and unauthorized API requests in an appropriate environment without exposing credentials or unintentionally operating physical printers.
+- **PL-50:** Support a visible environment switcher for users explicitly granted permission to use it; neither a developer responsibility nor a Platform Administrator role alone grants this permission. Clearly identify the active environment and allow navigation among configured environments. The switcher does not itself grant access to a destination: each environment must enforce its own authentication and authorization, including for direct requests. Support additional configured environments; whether users can create them through the interface remains open.
+- **PL-51:** Keep development and testing isolated from production data and side effects, including printer commands and email. Environment selection must not silently route requests to a different environment. Define and verify the isolation boundaries before production use.
 
 ### Language and operations
 
@@ -155,6 +157,8 @@ These are examples for review, not a complete test plan:
 - A permission or credential lifecycle change is attributable to an actor in the audit record.
 - A developer can import the maintained API definition into Insomnia and identify the authentication and permissions required for a documented endpoint.
 - An endpoint change is accompanied by updated documentation and definition; how this is checked remains to be designed.
+- An explicitly authorized user can see the switcher and identify the active environment; a user without that permission cannot use it, even if they are a developer or Platform Administrator.
+- Switching environments does not grant destination access, and direct requests without destination authorization are rejected. Test actions do not alter production data or send commands to production printers or real emails.
 
 Existing code and documentation require verification against these examples before any claim of completion.
 Additional application-specific acceptance examples are maintained in the [JIR3D pilot PRD](../jir3d/03-pilot-prd.md).
@@ -178,3 +182,4 @@ The current backend contains user and application-access routes, role and scope 
 5. Where will the API definition and documentation be published, how will Insomnia import them, and how will synchronization be checked?
 6. What audit events and retention, signed-out language behavior and translation boundaries, operational recovery, administrative interface, and consent and messaging-channel rules are required?
 7. Which requirements are already met, which need changes, and how will they be verified before the pilot?
+8. Who may grant or revoke switcher permission, how are allowed destinations and identity across environments managed, and can environments be created through the interface? Define switching, revocation, and failure handling.
