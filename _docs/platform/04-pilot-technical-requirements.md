@@ -96,6 +96,8 @@ When a session expires during a form, warn the user and, where practical, retain
 
 ### First local implementation slice
 
+The [local identity model](../../apps/platform/backend/README.md) now exercises simulated sessions, current account and grant checks, restrictions, and revocation. It does not authenticate users or expose an API; the production security and integration work below remains open.
+
 The first slice is a local test foundation, not a deployable identity service:
 
 - Model accounts, sessions, and application grants separately. Identify an account by a stable ID; associate each session with its account, completed authentication state, creation and activity times, and revocation state. A session must not contain a password or act as proof of application or printer access.
