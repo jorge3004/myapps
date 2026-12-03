@@ -1,0 +1,112 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Platform identity API - draft",
+    "version": "0.0.0-draft",
+    "description": "Exploratory contract only. These endpoints are not implemented and must not be used with real users. Registration and email correction are not yet specified."
+  },
+  "servers": [
+    {
+      "url": "https://example.invalid",
+      "description": "Non-routable placeholder; no API server exists."
+    }
+  ],
+  "paths": {
+    "/email-verification/resend": {
+      "post": {
+        "operationId": "requestEmailVerificationResend",
+        "summary": "Request another email-verification link",
+        "description": "Proposed unauthenticated operation. For any syntactically valid email, return the same neutral response regardless of account existence, verification status, delivery outcome, or account-specific throttling. The server must reject resend attempts less than 60 seconds apart without disclosing account state. An unsigned client may show the same 60-second wait for every submitted address; it must not promise a later send. A resend does not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["email"],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Email address to which a verification link may be sent."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Neutral response only; it does not confirm that an account exists or that an email was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["message"],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "description": "Neutral message, localized by the eventual interface.",
+                      "example": "If an account with this email needs verification, we may send a link. Check your inbox and spam folder."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or invalid email format; this response does not depend on account state."
+          },
+          "503": {
+            "description": "The service is generally unavailable; this response must not depend on the submitted address or reveal delivery status."
+          }
+        }
+      }
+    },
+    "/email-verification/confirm": {
+      "post": {
+        "operationId": "confirmEmailVerification",
+        "summary": "Confirm an email-verification link",
+        "description": "Proposed operation: the person explicitly confirms a link. Opening a link alone must not invoke this operation. A valid link is single-use, expires 24 hours after issuance, and successful verification invalidates other links for that address. The link does not create a sign-in session or grant application access. The verification token is submitted in the request body and must not be logged. New independent registrants choose a password after confirmation using a 15-minute initial-password-only permission. This draft does not specify the secure handoff to password setup; do not implement it until that handoff, interruption recovery, and existing unverified-account handling are designed.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["token"],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "writeOnly": true,
+                    "description": "Unpredictable verification secret from the link; never a session credential. Format and size remain to be designed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Email verified. No session or application access is granted."
+          },
+          "400": {
+            "description": "Invalid request or verification link, including an expired or already-used link. No account information is disclosed."
+          },
+          "429": {
+            "description": "Request rate limit exceeded. Abuse safeguards and retry behavior remain to be designed."
+          },
+          "503": {
+            "description": "Verification is temporarily unavailable or its outcome is unknown; no verification success is claimed."
+          }
+        }
+      }
+    }
+  }
+}

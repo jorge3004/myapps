@@ -8,9 +8,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/local/identity.test.js"
+    "validate:api": "node scripts/validate-openapi.mjs",
+    "test": "npm run build && npm run validate:api && node --test dist/local/identity.test.js"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
     "@types/node": "^22.0.0",
     "typescript": "~7.0.2"
   }

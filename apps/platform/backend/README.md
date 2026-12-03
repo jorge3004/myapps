@@ -13,3 +13,13 @@ npm run test --workspace @myapps/platform-backend
 ```
 
 In-memory tests cannot verify MySQL concurrency, persistence, browser behavior, or live printer access.
+
+## Draft API contract
+
+The [OpenAPI draft](api/openapi.draft.json) explores email-verification confirmation and unauthenticated resend. Its address is a non-routable placeholder: neither operation is implemented. Registration and unverified-email correction are not yet specified; this is not a complete account API.
+
+The starting design is separate sign-in after independent registration, not an automatic session. Verification does not sign a person in. Before email ownership or account access is safely established, registration and resend use neutral responses that do not reveal account existence or claim an email was sent; the server must enforce the 60-second verification resend limit. Show account-specific delivery status only where safe and record failures for safe retry and operational handling. The pending screen, token handling, abuse prevention, timing defenses, cookies/CSRF, and delivery failure details remain open.
+
+Registration should respond neutrally for new and existing email addresses, with sign-in and recovery options, and must not overwrite an existing account. New independent registrants choose a password only after explicitly confirming their email, then sign in separately. The temporary initial-password-only permission lasts 15 minutes and cannot replace an established password; interrupted setup can be restarted by requesting a new email with a neutral response. Setup links expire after 24 hours; earlier unused links remain valid after another request, and successful password setup invalidates all remaining links and permissions. A [security design draft](../../../_docs/platform/04-pilot-technical-requirements.md#initial-password-setup-security-design-draft) describes the handoff and concurrency safeguards; transport, failure handling, existing unverified accounts, and invitations remain open. The OpenAPI confirmation response does not yet specify the handoff.
+
+`npm run validate:api --workspace @myapps/platform-backend` validates the OpenAPI document; the backend test command runs this check too. This checks the definition only, not endpoint behavior, security, Insomnia import, or synchronization with code. When endpoints are implemented, add automated contract and authorized/unauthorized behavior tests in an isolated environment, and verify Insomnia import. Do not send real credentials, email, or printer commands during tests.
