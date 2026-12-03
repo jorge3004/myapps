@@ -16,7 +16,7 @@
       "post": {
         "operationId": "requestEmailVerificationResend",
         "summary": "Request another email-verification link",
-        "description": "Proposed unauthenticated operation. For any syntactically valid email, return the same neutral response regardless of account existence, verification status, delivery outcome, or account-specific throttling. The server must reject resend attempts less than 60 seconds apart without disclosing account state. An unsigned client may show the same 60-second wait for every submitted address; it must not promise a later send. A resend does not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
+        "description": "Proposed unauthenticated operation. For any syntactically valid email, return the same neutral response regardless of account existence, verification status, delivery outcome, or account-specific throttling. The server must reject resend attempts less than 60 seconds after the initial send attempt or a prior resend without disclosing account state. An unsigned client may show the same 60-second wait for every submitted address; it must not promise a later send. A resend does not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
         "security": [],
         "requestBody": {
           "required": true,

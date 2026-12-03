@@ -1,6 +1,6 @@
 # Platform backend: local identity model
 
-This is a local-only, in-memory model for testing session and application-access rules. It is not a server and has no authentication API, real users, passwords, email delivery, MFA verification, cookies, or database. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
+This is a local-only, in-memory model for testing session, application-access, and email-verification rules. It is not a server and has no authentication API, real users, passwords, real email delivery, MFA verification, cookies, or database. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
 
 The model is not a production storage adapter or an authorization interface. In particular, its fixture methods and account-wide revocation have no actor authorization or audit. Real bootstrap, authentication, session transport, transactions, error handling, and integration are still to be designed and verified.
 
@@ -13,6 +13,12 @@ npm run test --workspace @myapps/platform-backend
 ```
 
 In-memory tests cannot verify MySQL concurrency, persistence, browser behavior, or live printer access.
+
+## Simulated verification inbox
+
+The local verification model captures messages in memory and accepts only synthetic `example.test` addresses. Tests create a fresh model to reuse the same address; this is not a database-reset feature. It models link inspection, confirmation, expiry, and resend timing, but is not connected to the session model, real accounts, password setup, or the frontend. It requires a 60-second wait after the initial send and between successful resend requests. Further abuse controls remain to be designed.
+
+The inbox intentionally holds simulated link secrets for test inspection; it is not an email-delivery adapter and must never contain real user data. It does not model delivery failures, unknown outcomes, API privacy, email correction, transaction races, or production storage.
 
 ## Draft API contract
 
