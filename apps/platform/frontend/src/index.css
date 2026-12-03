@@ -1,0 +1,278 @@
+:root {
+  font-family: 'PT Sans', sans-serif;
+  color: #191c1e;
+  background: #f8f9fc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 280px;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:focus-visible {
+  outline: 2px solid #00435e;
+  outline-offset: 2px;
+}
+
+.portal {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+
+.portal-header {
+  border-bottom: 1px solid #c0c7ce;
+  background: #f8f9fc;
+}
+
+.portal-header__content {
+  display: flex;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand__icon {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: white;
+  background: #00435e;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand__name {
+  font-family: 'Wix Madefor Display', sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.brand__tag {
+  color: #41484d;
+  font-size: 11px;
+}
+
+.language-switch {
+  display: flex;
+  flex: none;
+  padding: 4px;
+  border: 1px solid #c0c7ce;
+  border-radius: 999px;
+  background: #edeeF0;
+}
+
+.language-switch button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: #41484d;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.language-switch button[aria-pressed='true'] {
+  color: white;
+  background: #00435e;
+}
+
+.portal-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 32px;
+}
+
+.sign-in-card {
+  display: flex;
+  width: 100%;
+  max-width: 480px;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px;
+  border: 1px solid #c0c7ce;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+
+.sign-in-card__heading h1 {
+  margin: 0;
+  font-family: 'Wix Madefor Display', sans-serif;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.sign-in-card__heading p {
+  margin: 4px 0 0;
+  color: #41484d;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.availability-notice {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #c0c7ce;
+  border-radius: 12px;
+  color: #41484d;
+  background: #f2f5f7;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.sign-in-form,
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+.sign-in-form {
+  gap: 16px;
+}
+
+.field {
+  gap: 4px;
+}
+
+.field label,
+.recovery-button {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.field__label-row {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.field__input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.field__icon {
+  position: absolute;
+  left: 16px;
+  color: #41484d;
+  pointer-events: none;
+}
+
+.field input {
+  width: 100%;
+  min-height: 49px;
+  padding: 12px 48px 12px 44px;
+  border: 1px solid #71787e;
+  border-radius: 12px;
+  color: #191c1e;
+  background: white;
+  opacity: 1;
+}
+
+.field input::placeholder {
+  color: #71787e;
+  opacity: 1;
+}
+
+.recovery-button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  color: #526c79;
+  background: transparent;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  color: #71787e;
+  background: transparent;
+}
+
+.sign-in-button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 24px;
+  border: 0;
+  border-radius: 12px;
+  color: white;
+  background: #526c79;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+button:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .portal-header__content {
+    padding: 8px 16px;
+  }
+
+  .brand__tag {
+    display: none;
+  }
+
+  .portal-main {
+    padding: 24px 16px;
+  }
+
+  .sign-in-card {
+    gap: 16px;
+    padding: 24px;
+  }
+}
