@@ -16,9 +16,15 @@ In-memory tests cannot verify MySQL concurrency, persistence, browser behavior, 
 
 ## Simulated verification inbox
 
-The local verification model captures messages in memory and accepts only synthetic `example.test` addresses. Tests create a fresh model to reuse the same address; this is not a database-reset feature. It models link inspection, confirmation, expiry, and resend timing, but is not connected to the session model, real accounts, password setup, or the frontend. It requires a 60-second wait after the initial send and between successful resend requests. Further abuse controls remain to be designed.
+The local verification model captures messages in memory and accepts only synthetic `example.test` addresses. Tests create a fresh model to reuse the same address; this is not a database-reset feature. It models link inspection, confirmation, expiry, and resend timing, but is not connected to the session model, real accounts, or the frontend. It requires a 60-second wait after the initial send and between successful resend requests. Further abuse controls remain to be designed.
 
 The inbox intentionally holds simulated link secrets for test inspection; it is not an email-delivery adapter and must never contain real user data. It does not model delivery failures, unknown outcomes, API privacy, email correction, transaction races, or production storage.
+
+## Simulated initial password setup
+
+The local setup model checks the separate simulated verification state before issuing a 15-minute permission. It simulates completing setup without accepting or storing a password, and uses an in-memory inbox for 24-hour restart links. Confirmation and simulated completion are explicit operations; completion invalidates the account's remaining setup permissions and links. These operations do not authenticate anyone or create sessions.
+
+This is not a real registration flow: verification and permission issuance are separate calls, not an atomic handoff. Setup state is isolated to each model instance; recreating it does not preserve completion or check for existing credentials. The model does not implement profile collection, password policy, real credentials, email delivery, neutral API responses, rate limits, email changes, or persistent transactions and concurrency. The methods expose simulated secrets and account-specific outcomes for tests only; they must never be exposed as an API or used with real users.
 
 ## Draft API contract
 
