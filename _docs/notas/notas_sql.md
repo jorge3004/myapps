@@ -712,7 +712,7 @@ Cada `?` se rellena en orden con el arreglo que se pasa a `pool.execute(sql, [..
 - **Valor en código**: variable/propiedad que se pasa en el arreglo.
 - **Origen en el request**: `req.params`, `req.body` o generado en el servidor.
 
-Archivos: [MysqlUserRepository.ts](../../backend/src/repositories/mysql/MysqlUserRepository.ts), [app.ts](../../backend/src/models/app.ts). Origen: controladores [userController.ts](../../backend/src/controllers/userController.ts), [userScopeController.ts](../../backend/src/controllers/userScopeController.ts), [userAppRoleController.ts](../../backend/src/controllers/userAppRoleController.ts), [appController.ts](../../backend/src/controllers/appController.ts).
+Archivos: [MysqlUserRepository.ts](../../archive/legacy/backend/src/repositories/mysql/MysqlUserRepository.ts), [app.ts](../../archive/legacy/backend/src/models/app.ts). Origen: controladores [userController.ts](../../archive/legacy/backend/src/controllers/userController.ts), [userScopeController.ts](../../archive/legacy/backend/src/controllers/userScopeController.ts), [userAppRoleController.ts](../../archive/legacy/backend/src/controllers/userAppRoleController.ts), [appController.ts](../../archive/legacy/backend/src/controllers/appController.ts).
 
 ### Usuarios (`users`)
 

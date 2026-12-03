@@ -50,15 +50,17 @@ The owner is considering supplying printers and material to pilot participants a
 
 ## Current state
 
+The implementations described below are now [archived](../../archive/README.md). The new `apps/jir3d` directory is an empty starting point, not a working application.
+
 ### Original JIR3D
 
 The original GitHub project is organized as a repository with separate submodules for components including React, Node, and OctoPrint. The owner reports an existing printer dashboard, OctoPrint plugin, Thingiverse integration, and model-search screen, and reports having tested the system with an Ender 3 printer using PLA.
 
 The [historical JIR3D analysis](archive/notas_3dprinting.md) describes the original components and printing flow. Their precise current behavior and completeness still need to be verified against the relevant repository versions.
 
-### Current `myapps` work
+### Archived `myapps` work
 
-The current project has a central backend for applications, users, and permissions, alongside a 3D-printing backend, an initial printer dashboard, an OctoPrint plugin, and a Thingiverse backend integration. See the [implementation notes](../notas/notas_3dprinting_implementacion.md).
+The archived project has a central backend for applications, users, and permissions, alongside a 3D-printing backend, an initial printer dashboard, an OctoPrint plugin, and a Thingiverse backend integration. See the [implementation notes](../notas/notas_3dprinting_implementacion.md).
 
 The [pending list](../PENDIENTES.md) identifies remaining work, including a model-search screen in the new frontend, persistent printer storage, per-printer permissions, and testing the new plugin with a real OctoPrint installation. The original JIR3D test does not by itself establish that the newer integration has been tested on a real printer.
 

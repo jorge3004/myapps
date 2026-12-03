@@ -340,7 +340,7 @@ Requieren token de usuario. `by-email` y `by-username` exigen el scope `*:read:u
 
 ### Modelo de Roles → Scopes
 
-Los scopes de los roles de la implementación actual están definidos en [authorizationService.ts](../backend/src/services/authorizationService.ts). No son las definiciones de roles del PRD.
+Los scopes de los roles de la implementación actual están definidos en [authorizationService.ts](../archive/legacy/backend/src/services/authorizationService.ts). No son las definiciones de roles del PRD.
 
 **Cálculo de Scopes Efectivos:**
 ```
@@ -658,8 +658,8 @@ Cambios en:
 | `f1a2b3c4d5e6f702` | `editor` | `editor123` | editor | app1 |
 | `f1a2b3c4d5e6f703` | `user` | `user123` | user | app1 |
 
-Fuente oficial (SQL): [backend/migrations/20260716_bootstrap_dev_mixed.sql](../backend/migrations/20260716_bootstrap_dev_mixed.sql)  
-Fuente oficial (memoria): [backend/src/seeds/devBootstrap.ts](../backend/src/seeds/devBootstrap.ts)
+Fuente oficial (SQL): [backend/migrations/20260716_bootstrap_dev_mixed.sql](../archive/legacy/backend/migrations/20260716_bootstrap_dev_mixed.sql)
+Fuente oficial (memoria): [backend/src/seeds/devBootstrap.ts](../archive/legacy/backend/src/seeds/devBootstrap.ts)
 
 ### Aplicaciones Iniciales
 
@@ -680,13 +680,13 @@ Ruta recomendada para este proyecto en etapa actual:
 2. conservar ruta separada solo como referencia/debugging fino (archivada).
 
 Archivo principal activo:
-- [backend/migrations/20260716_bootstrap_dev_mixed.sql](../backend/migrations/20260716_bootstrap_dev_mixed.sql)
+- [backend/migrations/20260716_bootstrap_dev_mixed.sql](../archive/legacy/backend/migrations/20260716_bootstrap_dev_mixed.sql)
 
 Estado actual de carpeta activa:
 - `backend/migrations/` contiene solo ese archivo como entrypoint de bootstrap.
 
 Ruta separada archivada:
-- [backend/migrations_archive/split/](../backend/migrations_archive/split/)
+- [backend/migrations_archive/split/](../archive/legacy/backend/migrations_archive/split)
 
 ### Framework de Trabajo (WSL)
 
@@ -776,7 +776,7 @@ SELECT id, name FROM apps ORDER BY id;
 ### Bootstrap Mixto (Recomendado)
 
 Script principal:
-- [backend/migrations/20260716_bootstrap_dev_mixed.sql](../backend/migrations/20260716_bootstrap_dev_mixed.sql)
+- [backend/migrations/20260716_bootstrap_dev_mixed.sql](../archive/legacy/backend/migrations/20260716_bootstrap_dev_mixed.sql)
 
 Ejecucion desde terminal:
 
@@ -802,11 +802,11 @@ Documentacion teorica resumida:
 - [_docs/notas/notas_sql.md](notas/notas_sql.md)
 
 Archivos SQL separados archivados (referencia/debug fino):
-- [backend/migrations_archive/split/](../backend/migrations_archive/split/)
+- [backend/migrations_archive/split/](../archive/legacy/backend/migrations_archive/split)
 
 Ejemplo archivado de seed con decision manual de transaccion (`COMMIT/ROLLBACK` en consola):
-- [backend/migrations_archive/test/007_seed_dev_manual_decision.sql](../backend/migrations_archive/test/007_seed_dev_manual_decision.sql)
-- [backend/migrations_archive/test/README.md](../backend/migrations_archive/test/README.md)
+- [backend/migrations_archive/test/007_seed_dev_manual_decision.sql](../archive/legacy/backend/migrations_archive/test/007_seed_dev_manual_decision.sql)
+- [backend/migrations_archive/test/README.md](../archive/legacy/backend/migrations_archive/test/README.md)
 
 ## Testing (Pruebas Unitarias)
 

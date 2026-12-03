@@ -10,7 +10,7 @@ These are intended requirements and planning choices, not evidence that the curr
 
 ## 1. Starting environment and clients
 
-- Retain React, TypeScript, and Vite for the web frontend and Node.js and TypeScript for backend services. Express is part of the current backend stack; replacement is not planned at this stage.
+- Retain React, TypeScript, and Vite for the web frontend and Node.js and TypeScript for backend services. Express was part of the archived backend stack; replacement is not planned at this stage.
 - Start with the existing HostGator frontend and MySQL hosting and the existing DigitalOcean backend Droplet. The owner reports a $6/month Droplet with 1 vCPU, 1 GB RAM, and 10 GB disk. Measure capacity and reliability before deciding whether to upgrade or migrate.
 - Support the main pilot workflows on phone and desktop/laptop browsers. Test Chrome, Safari on iPhone, Edge, and Firefox; exact supported versions and operating systems remain to be defined.
 - Support English and Spanish and the language selection described in PL-11. Define signed-out preference handling and translation boundaries.

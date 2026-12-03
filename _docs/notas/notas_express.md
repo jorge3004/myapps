@@ -71,22 +71,22 @@ flowchart LR
 
 ### Piezas (con enlaces)
 
-- Router: [userRoutes.ts](../../backend/src/routes/userRoutes.ts). Mapea método+URL a una cadena de funciones. El orden importa: `/by-email/:email` va antes de `/:userId`, o `/:userId` lo capturaría.
+- Router: [userRoutes.ts](../../archive/legacy/backend/src/routes/userRoutes.ts). Mapea método+URL a una cadena de funciones. El orden importa: `/by-email/:email` va antes de `/:userId`, o `/:userId` lo capturaría.
 - Middlewares:
-  - [auth.ts](../../backend/src/middleware/auth.ts) (`verifyUserToken`): decodifica el JWT y llena `req.user` y `req.apiKey`.
-  - [attachApiKeyScopes.ts](../../backend/src/middleware/attachApiKeyScopes.ts): copia los scopes a `req.apiKey`.
-  - [requireScope.ts](../../backend/src/middleware/requireScope.ts): exige un scope como `*:read:users`.
-  - [requireAppAccess.ts](../../backend/src/middleware/requireAppAccess.ts): exige acceso al `appId` pedido.
+  - [auth.ts](../../archive/legacy/backend/src/middleware/auth.ts) (`verifyUserToken`): decodifica el JWT y llena `req.user` y `req.apiKey`.
+  - [attachApiKeyScopes.ts](../../archive/legacy/backend/src/middleware/attachApiKeyScopes.ts): copia los scopes a `req.apiKey`.
+  - [requireScope.ts](../../archive/legacy/backend/src/middleware/requireScope.ts): exige un scope como `*:read:users`.
+  - [requireAppAccess.ts](../../archive/legacy/backend/src/middleware/requireAppAccess.ts): exige acceso al `appId` pedido.
 - Controladores (capa HTTP: leen `req`, validan, llaman servicios, arman `res`; sin SQL):
-  - [userController.ts](../../backend/src/controllers/userController.ts): listar, obtener, registrar, buscar por email, apps del usuario.
-  - [userScopeController.ts](../../backend/src/controllers/userScopeController.ts): scopes directos y `revokedScopes`.
-  - [userAppRoleController.ts](../../backend/src/controllers/userAppRoleController.ts): asignar/quitar rol por app.
-  - [requestParams.ts](../../backend/src/controllers/helpers/requestParams.ts): helpers de validación compartidos.
-- Servicio: [userService.ts](../../backend/src/services/userService.ts). Funciones delgadas que piden el repositorio; los controladores no saben si hay MySQL o memoria.
-- Contrato: [userRepository.ts](../../backend/src/repositories/userRepository.ts) (`IUserRepository`, `AppRole`, `RegisteredUser`).
-- Adaptadores: [MysqlUserRepository.ts](../../backend/src/repositories/mysql/MysqlUserRepository.ts) (SQL real) y [MemoryUserRepository.ts](../../backend/src/repositories/memory/MemoryUserRepository.ts) (fallback).
-- Modelo: [user.ts](../../backend/src/models/user.ts).
-- Transversales: `ROLE_SCOPES` en [authorizationService.ts](../../backend/src/services/authorizationService.ts), `logAudit` en [auditLog.ts](../../backend/src/audit/auditLog.ts), tipos en [authPayloads.ts](../../backend/src/auth/authPayloads.ts) y [express.d.ts](../../backend/src/types/express.d.ts).
+  - [userController.ts](../../archive/legacy/backend/src/controllers/userController.ts): listar, obtener, registrar, buscar por email, apps del usuario.
+  - [userScopeController.ts](../../archive/legacy/backend/src/controllers/userScopeController.ts): scopes directos y `revokedScopes`.
+  - [userAppRoleController.ts](../../archive/legacy/backend/src/controllers/userAppRoleController.ts): asignar/quitar rol por app.
+  - [requestParams.ts](../../archive/legacy/backend/src/controllers/helpers/requestParams.ts): helpers de validación compartidos.
+- Servicio: [userService.ts](../../archive/legacy/backend/src/services/userService.ts). Funciones delgadas que piden el repositorio; los controladores no saben si hay MySQL o memoria.
+- Contrato: [userRepository.ts](../../archive/legacy/backend/src/repositories/userRepository.ts) (`IUserRepository`, `AppRole`, `RegisteredUser`).
+- Adaptadores: [MysqlUserRepository.ts](../../archive/legacy/backend/src/repositories/mysql/MysqlUserRepository.ts) (SQL real) y [MemoryUserRepository.ts](../../archive/legacy/backend/src/repositories/memory/MemoryUserRepository.ts) (fallback).
+- Modelo: [user.ts](../../archive/legacy/backend/src/models/user.ts).
+- Transversales: `ROLE_SCOPES` en [authorizationService.ts](../../archive/legacy/backend/src/services/authorizationService.ts), `logAudit` en [auditLog.ts](../../archive/legacy/backend/src/audit/auditLog.ts), tipos en [authPayloads.ts](../../archive/legacy/backend/src/auth/authPayloads.ts) y [express.d.ts](../../archive/legacy/backend/src/types/express.d.ts).
 
 ### Rutas
 
@@ -108,9 +108,9 @@ flowchart LR
 
 1. `/by-username/:username` usaba `getUserByEmail` (leía `req.params.email`, siempre 404) → ahora usa `getUserByUsername`.
 2. POST/DELETE en `/scopes` y `/revoked-scopes` solo exigían token → ahora exigen `requireScope write:users`.
-3. `GET /:userId`, `/:userId/apps`, `/by-email` y `/by-username` eran públicos y devolvían `passwordHash` → ahora exigen token ([requireSelfOrScope.ts](../../backend/src/middleware/requireSelfOrScope.ts) o `read:users`) y las respuestas pasan por `toPublicUser` ([userResponse.ts](../../backend/src/controllers/helpers/userResponse.ts)). `getUserApps` además ignoraba `:userId` si había token; ahora usa el parámetro.
+3. `GET /:userId`, `/:userId/apps`, `/by-email` y `/by-username` eran públicos y devolvían `passwordHash` → ahora exigen token ([requireSelfOrScope.ts](../../archive/legacy/backend/src/middleware/requireSelfOrScope.ts) o `read:users`) y las respuestas pasan por `toPublicUser` ([userResponse.ts](../../archive/legacy/backend/src/controllers/helpers/userResponse.ts)). `getUserApps` además ignoraba `:userId` si había token; ahora usa el parámetro.
 
-Pruebas: [userAccess.test.ts](../../backend/src/tests/userAccess.test.ts).
+Pruebas: [userAccess.test.ts](../../archive/legacy/backend/src/tests/userAccess.test.ts).
 
 ## Modularización de controladores de usuario
 
@@ -124,8 +124,8 @@ Verificado con `npx tsc --noEmit -p .`, `node --test dist/tests/*.js` (10 pass) 
 
 ## Flujo de autorización entre aplicaciones
 
-1. El usuario hace `POST /api/auth/login` con `username`, `password` y `appId` al backend principal ([authRoutes.ts](../../backend/src/routes/authRoutes.ts)).
-2. El principal valida la contraseña, calcula los scopes (rol por app + directos − revocados, ver [authorizationService.ts](../../backend/src/services/authorizationService.ts)) y devuelve un JWT firmado con `JWT_SECRET` (1 h).
+1. El usuario hace `POST /api/auth/login` con `username`, `password` y `appId` al backend principal ([authRoutes.ts](../../archive/legacy/backend/src/routes/authRoutes.ts)).
+2. El principal valida la contraseña, calcula los scopes (rol por app + directos − revocados, ver [authorizationService.ts](../../archive/legacy/backend/src/services/authorizationService.ts)) y devuelve un JWT firmado con `JWT_SECRET` (1 h).
 3. El frontend envía `Authorization: Bearer <jwt>` a cualquier app.
 4. Cada app verifica firma y expiración, y `requireScope` comprueba que el scope de la ruta esté en el token. No se consulta al principal en cada petición (tokens sin estado).
 

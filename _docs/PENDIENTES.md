@@ -3,12 +3,29 @@
 > Cuando digas «revisa la lista de pendientes», este es el archivo. Actualizar al cerrar cada punto (mover a «Hecho» con fecha).
 > Detalle técnico de lo implementado: [notas_3dprinting_implementacion.md](./notas/notas_3dprinting_implementacion.md). Análisis histórico: [notas_3dprinting.md](./jir3d/archive/notas_3dprinting.md).
 
+> El código anterior está en [archive/legacy](../archive/README.md). Las referencias, rutas y comandos de la implementación anterior en esta lista son históricos y deben revisarse antes de usarse; los requisitos y bloqueantes siguen pendientes para la nueva implementación.
+
+## Seguimiento de próximos hitos
+
+Estos hitos agrupan el trabajo restante; los detalles y bloqueantes existentes siguen pendientes en las secciones siguientes y en los PRD. Completar uno no implica que el piloto esté listo.
+
+- [ ] **Primero: registro, invitaciones, verificación de correo y estado vacío.** Se acordó permitir registro independiente e invitaciones sin acceso protegido automático. Tras el registro independiente se intentará enviar el correo de verificación automáticamente, con confirmación precisa y opción de reenvío; cada enlace es de un solo uso y vence a las 24 horas. Abrir el enlace muestra una página de confirmación sin verificar ni iniciar sesión automáticamente. Los enlaces anteriores no vencidos siguen válidos hasta completar la verificación y se espera al menos 60 segundos entre solicitudes de reenvío. Un usuario autenticado puede corregir su dirección no verificada; se invalidan los enlaces anteriores. Definir protección adicional contra abuso, duplicados, fallos y recuperación sin acceso al correo; distinguir la verificación pendiente del estado sin aplicaciones y revisar los diseños de Stitch en escritorio/móvil e inglés/español.
+  - Referencia archivada: modelo local en memoria de las reglas de enlaces con pruebas; no está conectado a cuentas, API, MySQL ni envío de correo, y no verifica permisos de aplicaciones. Evaluar si se adapta o reemplaza; diseñar y verificar persistencia transaccional, integración y aislamiento antes de usarlo con usuarios reales.
+- [ ] **Demo de JIR3D para posibles usuarios.** Se acordó una demo interactiva sin cuenta, correo ni contraseña mientras esté habilitada, con impresora simulada y activación/desactivación reservada al propietario; al desactivarla terminan las demos activas con un mensaje claro. Ver PR-36 del [PRD de JIR3D](./jir3d/03-pilot-prd.md). Definir identificación segura y recuperación del propietario, opciones futuras con contraseña o cuenta y límites; implementar y verificar el aislamiento antes de compartirla.
+- [ ] **Estadísticas de visitas y uso.** Definir qué visitas, inicios de sesión e interacciones medir; distinguir la demo, las aplicaciones y el portal. Decidir acceso autorizado y alcance de los datos, privacidad, consentimiento cuando corresponda, retención y protección; coordinar con la supervisión operativa existente.
+- [ ] **Plan de implementación de identidad y acceso compartidos.** Después de aclarar la verificación, evaluar el código existente frente al [PRD de plataforma](./platform/03-pilot-prd.md) y sus [requisitos técnicos](./platform/04-pilot-technical-requirements.md); definir un primer corte local con integración temprana de JIR3D y pruebas simuladas.
+- [ ] **Decisiones de plataforma.** Resolver progresivamente permisos y delegación, alcance de administración, recuperación, acceso entre ambientes y privacidad y retención de la última página visitada; consultar las decisiones abiertas del PRD.
+- [ ] **Implementación y verificación de plataforma.** Implementar y comprobar identidad, autorización, MFA de administración, recuperación, navegación segura y aislamiento de ambientes; atender los bloqueantes de seguridad listados abajo.
+- [ ] **JIR3D y preparación del piloto.** Completar los flujos y permisos acordados, aislamiento y revocación por impresora, entrega confiable de comandos y pruebas simuladas y supervisadas con impresora real. Definir capacitación y seguridad; consultar el [PRD de JIR3D](./jir3d/03-pilot-prd.md).
+- [ ] **Operación y despliegue.** Definir y verificar dominios, HTTPS, correo, despliegue, respaldos y restauración, monitoreo y recuperación según los requisitos técnicos. Rotar las credenciales expuestas antes del despliegue.
+- [ ] **Revisión final de preparación.** Verificar los criterios de aceptación y listas de preparación de ambos PRD, accesibilidad y flujos completos antes de autorizar el piloto.
+
 ## Acciones tuyas (manuales)
 
 - [ ] **Rotar credenciales expuestas** en el historial de JIR3D: Thingiverse (token, client id/secret), MySQL, AWS.
-- [ ] **Ejecutar en MySQL** [20261030_seed_3dprinting_app.sql](../backend/migrations/20261030_seed_3dprinting_app.sql) (antes generar la API key y sustituir `@plugin_key`; instrucciones en el archivo).
-- [ ] **Crear `apps/3dprinting/backend/.env`** con `THINGIVERSE_APP_TOKEN` real (ver `sample.env`).
-- [ ] **Thingiverse da 403** (cabecera, `access_token` y sin token): el token del `.env` no es válido. Generar un App Token nuevo en thingiverse.com/apps, ponerlo en `THINGIVERSE_APP_TOKEN`, reiniciar y reintentar `curl .../api/thingiverse/search/benchy`. Si persiste: probar cabecera `User-Agent`.
+- [ ] **Revisar el seed histórico** [20261030_seed_3dprinting_app.sql](../archive/legacy/backend/migrations/20261030_seed_3dprinting_app.sql) al diseñar la nueva base de datos; no ejecutarlo sin una revisión y aprobación.
+- [ ] **Definir la configuración de Thingiverse** para la nueva aplicación; no reutilizar automáticamente el `.env` de la implementación archivada.
+- [ ] **Investigar el 403 histórico de Thingiverse** antes de integrar el servicio nuevo; comprobar la configuración y las credenciales de forma segura.
 - [ ] Investigar marcas similares a **Rivera Ideas** en Estados Unidos y México; la compra de `riveraideas.com` no confirma derechos de marca.
 - [ ] Revisar los cambios de documentación actuales y acordar un checkpoint; hacer commit y push solo con aprobación.
 - [ ] (Opcional) Borrar el clon `~/JIR3D`.

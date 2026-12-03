@@ -9,7 +9,7 @@
 
 ## Información General
 
-**Servidor activo:** [backend/src/index.ts](../backend/src/index.ts)
+**Servidor activo:** [backend/src/index.ts](../archive/legacy/backend/src/index.ts)
 **Base URL:** `http://localhost:4000/api`  
 **Nota:** Todos los endpoints se prefijan con `/api`. En las tablas siguientes se omite por brevedad.
 

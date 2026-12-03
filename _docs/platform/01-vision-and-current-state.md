@@ -46,9 +46,11 @@ The [JIR3D pilot PRD](../jir3d/03-pilot-prd.md) describes product-specific needs
 
 ## Current state
 
-The existing `myapps` repository is a monorepo containing a central backend, application-specific components, and shared packages. Existing [system documentation](../DOCUMENTATION.md) describes central user and application management, authentication, authorization, API keys, and auditing. These descriptions and the current code require a focused assessment before they are treated as verified pilot capabilities.
+The earlier platform and application implementations are now [archived](../../archive/README.md). The new platform and JIR3D directories are empty starting points; the historical implementation descriptions below are not evidence of functionality in the new workspace.
 
-The central backend and the 3D-printing backend are separate components; the OctoPrint plugin runs with OctoPrint. Repository organization alone does not determine whether a component is a monolith or how it is deployed.
+The archived `myapps` implementation contained a central backend, application-specific components, and shared packages. Existing [system documentation](../DOCUMENTATION.md) describes central user and application management, authentication, authorization, API keys, and auditing. These descriptions and the archived code require a focused assessment before they are treated as verified pilot capabilities.
+
+The archived central backend and 3D-printing backend are separate components; the archived OctoPrint plugin runs with OctoPrint. Repository organization alone does not determine whether a component is a monolith or how it is deployed.
 
 The [pending list](../PENDIENTES.md) identifies known gaps, including per-printer permissions in 3DPrinting and migration of the catalog application to central login. It also records credential rotation as a security priority. Existing notes and pending items may need review for currency.
 
