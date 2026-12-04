@@ -26,6 +26,20 @@ The local setup model checks the separate simulated verification state before is
 
 This is not a real registration flow: verification and permission issuance are separate calls, not an atomic handoff. Setup state is isolated to each model instance; recreating it does not preserve completion or check for existing credentials. The model does not implement profile collection, password policy, real credentials, email delivery, neutral API responses, rate limits, email changes, or persistent transactions and concurrency. The methods expose simulated secrets and account-specific outcomes for tests only; they must never be exposed as an API or used with real users.
 
+## Local registration walkthrough
+
+The separate walkthrough lets a developer manually exercise these models in a browser. From the repository root, run:
+
+```sh
+npm run walkthrough --workspace @myapps/platform-backend
+```
+
+Open the `127.0.0.1` address printed in the terminal and enter that run's temporary access code. Use only synthetic `example.test` addresses. The tester-only inbox, simulated clock controls, and clear-all action are not part of the production user interface. Clearing state discards every simulated address and message in this run; stopping the process with Ctrl+C also discards them. A new run generates a new access code. The walkthrough is intended for one tester in one tab: all tabs share the process state and clock, but their displays do not automatically synchronize. Don't share the code or expose or forward the port to untrusted networks.
+
+The server is explicitly started, binds to `127.0.0.1` on a temporary port, rejects production mode and incorrect host/origin/access-code requests, and uses no database or email provider. These safeguards are for an isolated local exercise, not protection from malicious software or other users with access to the same machine or terminal. The walkthrough has no real password or name entry, authentication, sessions, or application access. The verification-to-setup handoff is not atomic; the production handoff, persistent test-account reset, browser transport, and transaction safeguards remain to be designed and verified.
+
+The backend test command covers the model and local server; `npm run test --workspace @myapps/platform-frontend` also runs the walkthrough's browser-interface tests.
+
 ## Draft API contract
 
 The [OpenAPI draft](api/openapi.draft.json) explores email-verification confirmation and unauthenticated resend. Its address is a non-routable placeholder: neither operation is implemented. Registration and unverified-email correction are not yet specified; this is not a complete account API.

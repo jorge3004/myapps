@@ -104,6 +104,40 @@ The [local identity model](../../apps/platform/backend/README.md) now exercises 
 
 The separate [local verification model](../../apps/platform/backend/README.md#simulated-verification-inbox) captures synthetic messages in memory and exercises link confirmation, expiry, and resend limits. It is not connected to identity accounts, real email, or an API. It enforces a 60-second wait after the initial send and between successful resend requests; additional abuse controls remain to be designed. A [local setup model](../../apps/platform/backend/README.md#simulated-initial-password-setup) uses its simulated verification state to exercise initial setup permissions and restart links; it does not accept a password or implement an atomic handoff.
 
+#### Proposed local registration walkthrough
+
+**Status: approved local walkthrough, implemented for development only; not approved for production.** The goal is to let a developer manually explore the new independent-registration journey with synthetic data while retaining automated tests. This is not a real account, sign-in, email, password, or production security implementation. See [running instructions and limitations](../../apps/platform/backend/README.md#local-registration-walkthrough).
+
+```text
+Synthetic address -> Neutral pending screen -> Simulated inbox
+    -> Open verification -> Confirm -> Verified -> Continue
+    -> Simulated initial setup -> Completed (no sign-in)
+                                  |
+                  Interrupted/expired -> Request restart -> Simulated inbox
+                      -> Open restart link -> Confirm -> Simulated initial setup
+```
+
+The screens and actions are:
+
+1. **Start:** Enter an `example.test` address, such as `user@example.test`. Reject other domains locally and explain that no real email is accepted. Submitting shows a neutral pending response rather than reporting account existence or claiming delivery. A different address starts a separate attempt; it does not edit or delete the first one.
+2. **Pending and simulated inbox:** Offer resend, with the modeled 60-second wait, and a clearly separated tester-only inbox. The inbox displays only simulated messages and provides an action to open each one. The tester-only inbox is not part of the production user experience and must not be used to infer production response privacy.
+3. **Verification:** Opening a message displays a confirmation screen; only explicit confirmation verifies the address. Display a success screen with Continue. Invalid, used, and expired links offer a clear way to request another message. Older unused links remain valid after resend until they expire or verification succeeds.
+4. **Initial setup:** Confirmation starts the modeled 15-minute permission; Continue must not issue a fresh permission or extend it. Explain that name collection and password entry are not implemented. A clearly labeled **Simulate completion** action consumes a valid permission without collecting or storing a name or password, creating a session, or granting access.
+5. **Restart:** If setup is interrupted or the permission expires, offer a neutral restart request. Opening a simulated restart message does not consume its 24-hour link; explicit confirmation creates a new 15-minute permission. Previous unused links remain valid after another request, and simulated completion invalidates remaining links and permissions. Show invalid, used, or expired link states without presenting the simulation as a real recovery flow.
+6. **Completion:** Explain that setup was simulated and that real sign-in is unavailable. Keep the existing sign-in and recovery controls disabled. Provide a tester-only way to restart the isolated walkthrough, not a production account-deletion feature.
+
+**Local isolation and safeguards:**
+
+- Run as an explicitly started, separate development-only harness, not a production build, public route, or automatic fallback. Reuse the local models through a dedicated adapter rather than exposing their fixture methods as a real identity API. The models currently use Node APIs and cannot simply be imported into the browser bundle.
+- Accept only synthetic addresses, do not provide password fields or collect real names, and never connect the harness to a database, real email provider, production account, real authentication, or printer. Mark every walkthrough screen and the inbox as simulated, including in English and Spanish.
+- Keep state and simulated messages in memory. An explicit tester action may discard the entire isolated walkthrough state so the same address can be reused; restarting the harness also clears it. This is not the separately pending guarded reset for designated accounts in a persistent test database, and it must not delete production data.
+- Browser-to-local-process communication binds to `127.0.0.1`, requires a per-run code entered from the terminal, and validates the host and origin. It has no permissive CORS or public-network binding, and rejects production mode. These controls do not protect against malicious software or other users with access to the same machine or terminal; do not share the code or expose the port. Do not log simulated tokens or treat them as production secrets.
+- Use a separate tester-only clock control if accelerated expiry is needed; do not alter the system clock. Preserve ordinary 60-second, 15-minute, and 24-hour behavior when acceleration is not selected. A tester must be able to tell when simulated time is in use.
+
+**Validation before use:** Check the complete journey manually in English and Spanish, with keyboard access and desktop/mobile layouts. Add automated checks for synthetic-address enforcement, disabled real credential input, local-only startup and isolation, neutral public-facing responses, resend and expiry boundaries, open versus confirm, replay, restart, and repeatability after clearing isolated state. Exercise failure paths explicitly. These checks do not prove production transport security, transactional handoff, database concurrency, or email delivery.
+
+**Remaining:** The local verification and setup models use separate calls, so their handoff is not atomic; the walkthrough must not be reused as the production handoff. Production browser transport, error handling, persistent reset, transactions, and security controls remain open. This focused diagram does not replace the separately pending full identity-flow diagram.
+
 For independent registration, the starting design requires separate sign-in rather than creating a session automatically. Verification itself does not sign the person in. Use a neutral registration and resend response before email ownership or account access is safely established; do not reveal account existence or claim delivery. Where account-specific delivery status can be shown safely, distinguish provider acceptance, failure, and unknown outcomes. Record failures for safe retry and operational handling. Enforce the 60-second verification resend wait after the initial send attempt and between resend requests server-side; design the pending screen, abuse controls, and timing defenses without exposing account information.
 
 For an unsigned resend, apply the same neutral response whether an account-specific limit suppressed the request or not. A local countdown started for every submitted address can indicate when the person may try again, but cannot establish whether the server will send a message: another device or another limit may apply. Before exposure, design and test additional per-address, network, and global abuse controls; a 60-second interval alone does not prevent excessive email.
