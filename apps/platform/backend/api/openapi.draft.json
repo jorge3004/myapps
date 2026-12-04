@@ -3,15 +3,73 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. These endpoints are not implemented and must not be used with real users. Registration and email correction are not yet specified."
+    "description": "Exploratory contract only. Registration has a local-only synthetic-data implementation; confirmation and resend are not implemented. No endpoint is ready for real users. Email correction is not yet specified."
   },
   "servers": [
     {
       "url": "https://example.invalid",
-      "description": "Non-routable placeholder; no API server exists."
+      "description": "Non-routable placeholder; no production API is provided."
+    },
+    {
+      "url": "http://127.0.0.1:4176",
+      "description": "Explicitly started local-only registration API; other draft operations are not implemented. Synthetic data only."
     }
   ],
   "paths": {
+    "/registrations": {
+      "post": {
+        "operationId": "requestIndependentRegistration",
+        "summary": "Start independent registration",
+        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. Accept an email address only; required name information and initial password are planned after email confirmation. The local service returns the same neutral response for new and duplicate addresses and simulated delivery failures; its inbox contains placeholders, not usable verification links. Production account privacy, duplicate handling, delivery failure, abuse controls, timing defenses, and atomic persistence require further design and testing.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["email"],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "Address for independent registration. The local-only implementation accepts example.test addresses only."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Neutral response only; it does not confirm registration, account existence, or email delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["message"],
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "description": "Neutral message; the interface provides its own localized text.",
+                      "example": "If this address is eligible, we may send verification instructions."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or invalid email format; this response does not depend on account state. The local-only implementation also rejects non-synthetic addresses."
+          },
+          "503": {
+            "description": "The local operation failed. A production error contract must not reveal account existence or delivery status and remains to be designed and verified."
+          }
+        }
+      }
+    },
     "/email-verification/resend": {
       "post": {
         "operationId": "requestEmailVerificationResend",

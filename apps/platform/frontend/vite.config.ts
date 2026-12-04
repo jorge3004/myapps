@@ -4,4 +4,10 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    proxy: process.env.LOCAL_REGISTRATION_DEV === 'enabled' ? {
+      '/registrations': { target: 'http://127.0.0.1:4176', changeOrigin: true },
+      '/local/inbox': { target: 'http://127.0.0.1:4176', changeOrigin: true },
+    } : undefined,
+  },
 })

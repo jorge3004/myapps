@@ -258,6 +258,53 @@ input:disabled {
   cursor: not-allowed;
 }
 
+.registration-link {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #00435e;
+  border-radius: 12px;
+  color: #00435e;
+  background: white;
+  cursor: pointer;
+}
+
+.registration-submit {
+  background: #00435e;
+  cursor: pointer;
+}
+
+.field__input input.registration-email {
+  padding: 12px;
+}
+
+.registration-error {
+  color: #a32121;
+}
+
+.tester-inbox {
+  padding: 16px;
+  border: 1px solid #c0c7ce;
+  border-radius: 12px;
+  background: #f2f5f7;
+}
+
+.tester-inbox summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tester-inbox label,
+.tester-inbox input {
+  display: block;
+  width: 100%;
+}
+
+.tester-inbox input {
+  min-height: 44px;
+  margin: 4px 0 8px;
+  padding: 8px;
+}
+
 @media (max-width: 600px) {
   .portal-header__content {
     padding: 8px 16px;

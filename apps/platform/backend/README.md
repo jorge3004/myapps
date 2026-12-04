@@ -1,6 +1,6 @@
 # Platform backend: local identity model
 
-This is a local-only, in-memory model for testing session, application-access, and email-verification rules. It is not a server and has no authentication API, real users, passwords, real email delivery, MFA verification, cookies, or database. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
+This package contains local-only, in-memory models for testing session, application-access, and email-verification rules, plus a separate local registration API. It has no production authentication API, real users, passwords, real email delivery, MFA verification, cookies, or database. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
 
 The model is not a production storage adapter or an authorization interface. In particular, its fixture methods and account-wide revocation have no actor authorization or audit. Real bootstrap, authentication, session transport, transactions, error handling, and integration are still to be designed and verified.
 
@@ -40,12 +40,34 @@ The server is explicitly started, binds to `127.0.0.1` on a temporary port, reje
 
 The backend test command covers the model and local server; `npm run test --workspace @myapps/platform-frontend` also runs the walkthrough's browser-interface tests.
 
+## Local registration slice
+
+This is the first registration interface and API intended to evolve with the application, but it is **only for local synthetic-data testing**. It is separate from the walkthrough and does not connect to its verification or password-setup models. It does not create usable accounts, send email, generate links, confirm verification, accept passwords, or sign anyone in.
+
+From the repository root, start the API and frontend in separate terminals:
+
+```sh
+npm run registration:local --workspace @myapps/platform-backend
+```
+
+```sh
+npm run registration:local --workspace @myapps/platform-frontend
+```
+
+Open `http://127.0.0.1:4177/` and choose **Try local registration**. Submit only synthetic `example.test` addresses. This local test accepts an ASCII dot-atom local part of at most 64 characters, not every possible email format; the production address policy remains open. The pending screen is neutral for a new address or a duplicate; to inspect the separate simulated inbox, enter the temporary code shown in the API terminal. Its messages are placeholders, not emails or usable links. The entry is available only in the explicitly enabled development frontend and is excluded from production builds.
+
+For Insomnia, use `POST http://127.0.0.1:4176/registrations`, `Content-Type: application/json`, and a body such as `{"email":"user@example.test"}`. A valid local request returns `202` with a neutral message. Invalid or non-synthetic input returns `400`; local operation failures return `503`. The OpenAPI draft includes other operations that are not implemented.
+
+The API binds to loopback, requires explicit local memory configuration, rejects production mode and unexpected host/origin requests, and protects its tester inbox with a fresh per-run code. Do not share the code, forward the ports, or use real data. These safeguards do not protect against malicious software or other users with access to the same machine or terminal. Stop both processes with Ctrl+C; stopping the API clears its registrations and inbox. This is not the separately pending persistent test-account reset.
+
+No production privacy, timing, transaction, distributed concurrency, persistence, real delivery, or abuse-control guarantee follows from this local exercise. Real verification, the atomic initial-password handoff, existing-account handling, authentication, and environment isolation remain to be designed and verified before real users.
+
 ## Draft API contract
 
-The [OpenAPI draft](api/openapi.draft.json) explores email-verification confirmation and unauthenticated resend. Its address is a non-routable placeholder: neither operation is implemented. Registration and unverified-email correction are not yet specified; this is not a complete account API.
+The [OpenAPI draft](api/openapi.draft.json) explores independent registration, email-verification confirmation, and unauthenticated resend. Only registration has a local synthetic-data implementation; confirmation and resend are unimplemented. The production address is a non-routable placeholder, and unverified-email correction is not yet specified; this is not a complete account API.
 
 The starting design is separate sign-in after independent registration, not an automatic session. Verification does not sign a person in. Before email ownership or account access is safely established, registration and resend use neutral responses that do not reveal account existence or claim an email was sent; the server must enforce the 60-second verification resend limit. Show account-specific delivery status only where safe and record failures for safe retry and operational handling. The pending screen, token handling, abuse prevention, timing defenses, cookies/CSRF, and delivery failure details remain open.
 
 Registration should respond neutrally for new and existing email addresses, with sign-in and recovery options, and must not overwrite an existing account. New independent registrants choose a password only after explicitly confirming their email, then sign in separately. The temporary initial-password-only permission lasts 15 minutes and cannot replace an established password; interrupted setup can be restarted by requesting a new email with a neutral response. Setup links expire after 24 hours; earlier unused links remain valid after another request, and successful password setup invalidates all remaining links and permissions. A [security design draft](../../../_docs/platform/04-pilot-technical-requirements.md#initial-password-setup-security-design-draft) describes the handoff and concurrency safeguards; transport, failure handling, existing unverified accounts, and invitations remain open. The OpenAPI confirmation response does not yet specify the handoff.
 
-`npm run validate:api --workspace @myapps/platform-backend` validates the OpenAPI document; the backend test command runs this check too. This checks the definition only, not endpoint behavior, security, Insomnia import, or synchronization with code. When endpoints are implemented, add automated contract and authorized/unauthorized behavior tests in an isolated environment, and verify Insomnia import. Do not send real credentials, email, or printer commands during tests.
+`npm run validate:api --workspace @myapps/platform-backend` validates the OpenAPI document; the backend test command runs this check too. This checks the definition only, not endpoint behavior, security, Insomnia import, or synchronization with code. Add production contract and authorized/unauthorized behavior tests in an isolated environment, and verify Insomnia import. Do not send real credentials, email, or printer commands during tests.

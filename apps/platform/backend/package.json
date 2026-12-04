@@ -9,8 +9,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "validate:api": "node scripts/validate-openapi.mjs",
-    "test": "npm run build && npm run validate:api && node --test dist/local/identity.test.js dist/local/emailVerification.test.js dist/local/initialPasswordSetup.test.js dist/walkthrough/server.test.js",
-    "walkthrough": "npm run build && node dist/walkthrough/start.js"
+    "test": "npm run build && npm run validate:api && node --test dist/local/identity.test.js dist/local/emailVerification.test.js dist/local/initialPasswordSetup.test.js dist/walkthrough/server.test.js dist/registration/registration.test.js",
+    "walkthrough": "npm run build && node dist/walkthrough/start.js",
+    "registration:local": "npm run build && LOCAL_REGISTRATION=enabled REGISTRATION_STORAGE=memory node dist/registration/local/start.js"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",

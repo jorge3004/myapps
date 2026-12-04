@@ -12,6 +12,7 @@ export const messages = {
     forgotPassword: 'Forgot password?',
     showPassword: 'Show password',
     signIn: 'Sign in',
+    createAccount: 'Try local registration',
     unavailable: 'Sign-in and password recovery are not available yet.',
   },
   es: {
@@ -25,6 +26,7 @@ export const messages = {
     forgotPassword: '¿Olvidaste tu contraseña?',
     showPassword: 'Mostrar contraseña',
     signIn: 'Iniciar sesión',
+    createAccount: 'Probar registro local',
     unavailable: 'El inicio de sesión y la recuperación de contraseña aún no están disponibles.',
   },
 } as const satisfies Record<Language, Record<string, string>>

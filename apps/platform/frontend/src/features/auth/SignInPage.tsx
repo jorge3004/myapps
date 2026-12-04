@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Eye, LockKeyhole, Mail, Network } from 'lucide-react'
+import { ArrowRight, Eye, LockKeyhole, Mail } from 'lucide-react'
 import { messages, type Language } from './messages'
+import { PortalHeader } from './PortalHeader'
 
-export function SignInPage() {
+export function SignInPage({ onStartRegistration }: { onStartRegistration?: () => void } = {}) {
   const [language, setLanguage] = useState<Language>('en')
   const copy = messages[language]
 
@@ -12,21 +13,7 @@ export function SignInPage() {
 
   return (
     <div className="portal">
-      <header className="portal-header">
-        <div className="portal-header__content">
-          <div className="brand">
-            <span className="brand__icon"><Network aria-hidden="true" size={22} /></span>
-            <span className="brand__text">
-              <span className="brand__name">Rivera Ideas</span>
-              <span className="brand__tag">{copy.brandTag}</span>
-            </span>
-          </div>
-          <div className="language-switch" role="group" aria-label={copy.language}>
-            <button type="button" lang="en" aria-label="English" aria-pressed={language === 'en'} onClick={() => setLanguage('en')}>EN</button>
-            <button type="button" lang="es" aria-label="Español" aria-pressed={language === 'es'} onClick={() => setLanguage('es')}>ES</button>
-          </div>
-        </div>
-      </header>
+      <PortalHeader language={language} onLanguageChange={setLanguage} />
 
       <main className="portal-main">
         <article className="sign-in-card">
@@ -65,6 +52,7 @@ export function SignInPage() {
               <ArrowRight aria-hidden="true" size={18} />
             </button>
           </form>
+          {onStartRegistration && <button className="registration-link" type="button" onClick={onStartRegistration}>{copy.createAccount}</button>}
         </article>
       </main>
     </div>
