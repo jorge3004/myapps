@@ -8,7 +8,8 @@
   },
   "scripts": {
     "build": "npm run build --workspace @myapps/platform-backend && tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/local/accessExample.test.js"
+    "test": "npm run build && node --test dist/local/accessExample.test.js dist/local/demo/server.test.js",
+    "access:local": "npm run build && LOCAL_JIR3D_ACCESS=enabled node dist/local/demo/start.js"
   },
   "devDependencies": {
     "@myapps/platform-backend": "0.0.0",

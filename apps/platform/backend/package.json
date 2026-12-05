@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./local/identity-store": "./dist/local/identityStore.js",
-    "./local/session-service": "./dist/local/sessionService.js"
+    "./local/session-service": "./dist/local/sessionService.js",
+    "./local/test-server": "./dist/local/testServer.js"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

@@ -8,9 +8,11 @@
   },
   "scripts": {
     "dev": "vite",
+    "access:local": "LOCAL_JIR3D_ACCESS_DEV=enabled VITE_LOCAL_JIR3D_ACCESS=enabled vite --host 127.0.0.1 --port 4179 --strictPort",
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint",
     "test": "vitest run",
+    "test:production": "VITE_LOCAL_JIR3D_ACCESS=enabled npm run build && node scripts/verify-production.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

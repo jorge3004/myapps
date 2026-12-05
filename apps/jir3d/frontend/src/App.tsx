@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Box } from 'lucide-react'
 import { ThemeProvider, ThemeToggle, useTheme } from '@myapps/theme'
+import { AccessScreen, type AccessState, type Language } from './AccessScreen'
+
+const LocalAccessPanel = import.meta.env.DEV && import.meta.env.VITE_LOCAL_JIR3D_ACCESS === 'enabled'
+  ? lazy(() => import('./local/LocalAccessPanel')) : null
 
 const messages = {
   en: {
@@ -8,23 +12,18 @@ const messages = {
     switchToLight: 'Switch to light theme',
     switchToDark: 'Switch to dark theme',
     storageError: 'The theme preference could not be saved or read; it may reset when you return.',
-    heading: 'JIR3D is under development',
-    description: 'This is an early interface foundation. Accounts, printer access, and the demo are not available yet.',
   },
   es: {
     language: 'Idioma',
     switchToLight: 'Cambiar al tema claro',
     switchToDark: 'Cambiar al tema oscuro',
     storageError: 'No se pudo guardar o leer la preferencia de tema; podría restablecerse al volver.',
-    heading: 'JIR3D está en desarrollo',
-    description: 'Esta es una base inicial de la interfaz. Las cuentas, el acceso a impresoras y la demostración aún no están disponibles.',
   },
 } as const
 
-type Language = keyof typeof messages
-
 function Foundation() {
   const [language, setLanguage] = useState<Language>('en')
+  const [access, setAccess] = useState<AccessState>('pending')
   const copy = messages[language]
   const { storageError } = useTheme()
 
@@ -50,12 +49,11 @@ function Foundation() {
         </div>
         {storageError && <p className="storage-error" role="status">{copy.storageError}</p>}
       </header>
-      <main>
-        <section className="notice">
-          <h1>{copy.heading}</h1>
-          <p>{copy.description}</p>
-        </section>
-      </main>
+      {LocalAccessPanel && <div className="local-banner">{language === 'en'
+        ? 'LOCAL SIMULATION ONLY — no real accounts, sign-in, or printers.'
+        : 'SOLO SIMULACIÓN LOCAL — sin cuentas, inicio de sesión ni impresoras reales.'}</div>}
+      <main><AccessScreen state={access} language={language} /></main>
+      {LocalAccessPanel && <Suspense fallback={null}><LocalAccessPanel language={language} onAccessChange={setAccess} /></Suspense>}
     </>
   )
 }
