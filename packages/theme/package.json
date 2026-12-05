@@ -1,0 +1,14 @@
+{
+  "name": "@myapps/theme",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./colors.css": "./src/colors.css"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1"
+  }
+}

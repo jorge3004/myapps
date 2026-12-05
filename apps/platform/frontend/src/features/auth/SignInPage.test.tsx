@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactElement } from 'react'
 import type { Language } from './messages'
 import { SignInPage } from './SignInPage'
-import { ThemeProvider } from './ThemeProvider'
+import { ThemeProvider } from '@myapps/theme'
 
 function render(element: ReactElement) {
   return renderComponent(element, { wrapper: ThemeProvider })

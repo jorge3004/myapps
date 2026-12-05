@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render as renderComponent, screen } from '@tes
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactElement } from 'react'
 import type { Language } from '../auth/messages'
-import { ThemeProvider } from '../auth/ThemeProvider'
+import { ThemeProvider } from '@myapps/theme'
 import { LocalTestBanner, LocalTesterInbox } from './LocalTesterInbox'
 import { RegistrationPage } from './RegistrationPage'
 import { VerificationPage } from './VerificationPage'

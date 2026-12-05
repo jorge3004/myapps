@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SignInPage } from './features/auth/SignInPage'
-import { ThemeProvider } from './features/auth/ThemeProvider'
+import { ThemeProvider } from '@myapps/theme'
 import type { Language } from './features/auth/messages'
 import { LocalTestBanner, LocalTesterInbox } from './features/registration/LocalTesterInbox'
 import { RegistrationPage } from './features/registration/RegistrationPage'
