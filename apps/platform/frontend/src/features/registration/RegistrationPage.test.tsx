@@ -6,10 +6,12 @@ import { useState } from 'react'
 import type { Language } from '../auth/messages'
 import { LocalTestBanner, LocalTesterInbox } from './LocalTesterInbox'
 import { RegistrationPage } from './RegistrationPage'
+import { VerificationPage } from './VerificationPage'
+import { RecoveryPage } from './RecoveryPage'
 
 function RegistrationHarness() {
   const [language, setLanguage] = useState<Language>('en')
-  return <RegistrationPage onBack={() => {}} language={language} onLanguageChange={setLanguage} />
+  return <RegistrationPage onBack={() => {}} onRestart={() => {}} language={language} onLanguageChange={setLanguage} />
 }
 
 afterEach(() => {
@@ -29,7 +31,7 @@ test('submits synthetic email and shows a neutral pending screen without credent
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByRole('heading', { name: 'Check for verification instructions' })).toBeDefined()
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Check for verification instructions' }))
-  expect(screen.getByText(/Verification confirmation, passwords, sign-in, and recovery are not available/)).toBeDefined()
+  expect(screen.getByText(/Names, passwords, and sign-in are not available/)).toBeDefined()
   expect(document.querySelector('input[type="password"]')).toBeNull()
   expect(fetchMock).toHaveBeenCalledWith('/registrations', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ email: 'user@example.test' }),
@@ -63,9 +65,9 @@ test('rejects real addresses and reports API failure in the chosen language', as
   expect(document.documentElement.lang).toBe('es')
 })
 
-test('simulated inbox requires the tester code and never presents a working link', async () => {
+test('simulated inbox requires the tester code and presents only local links', async () => {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-    messages: [{ email: 'user@example.test', type: 'verification-placeholder' }],
+    messages: [{ email: 'user@example.test', type: 'verification', token: 'a'.repeat(43) }],
   }), { status: 200 }))
   vi.stubGlobal('fetch', fetchMock)
   const user = userEvent.setup()
@@ -74,11 +76,82 @@ test('simulated inbox requires the tester code and never presents a working link
   await user.click(screen.getByText('Tester-only simulated inbox'))
   await user.type(screen.getByLabelText('Temporary inbox code'), 'temporary-code')
   await user.click(screen.getByRole('button', { name: 'View simulated messages' }))
-  expect(await screen.findByText('Verification placeholder for user@example.test')).toBeDefined()
-  expect(screen.queryByRole('link')).toBeNull()
+  const link = await screen.findByRole('link', { name: 'Open verification for user@example.test' })
+  expect(link.getAttribute('href')).toBe(`/verify-email?lang=en#${'a'.repeat(43)}`)
   expect(fetchMock).toHaveBeenCalledWith('/local/inbox', {
     headers: { 'X-Local-Inbox-Code': 'temporary-code' },
   })
+})
+
+test('opening a link does not confirm it and setup checks readiness again before continuing', async () => {
+  const fetchMock = vi.fn(async (path: string, _options: RequestInit) => path === '/email-verification/confirm'
+    ? new Response(null, { status: 204 })
+    : new Response(JSON.stringify({ email: 'user@example.test' }), { status: 200 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const user = userEvent.setup()
+  render(<VerificationPage kind="verification" token={'a'.repeat(43)} language="en" onLanguageChange={() => {}} onBack={() => {}} onRegistration={() => {}} onRestart={() => {}} />)
+  expect(fetchMock).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect(await screen.findByRole('heading', { name: 'Email verified' })).toBeDefined()
+  expect(screen.getByText('user@example.test')).toBeDefined()
+  const confirmation = JSON.parse(String(fetchMock.mock.calls[0]?.[1].body)) as { marker: string }
+  expect(confirmation.marker).toMatch(/^[a-f0-9]{32}$/)
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByRole('heading', { name: 'Initial setup' })).toBeDefined()
+  expect(fetchMock).toHaveBeenLastCalledWith('/initial-password-setup/readiness', expect.objectContaining({
+    body: JSON.stringify({ marker: confirmation.marker }),
+  }))
+  expect(document.querySelector('input[type="password"]')).toBeNull()
+})
+
+test('a replaced setup cookie stops the earlier tab before continuing', async () => {
+  let checks = 0
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/email-verification/confirm') return new Response(null, { status: 204 })
+    checks++
+    return checks === 1
+      ? new Response(JSON.stringify({ email: 'user@example.test' }), { status: 200 })
+      : new Response('{}', { status: 403 })
+  }))
+  const user = userEvent.setup()
+  render(<VerificationPage kind="verification" token={'a'.repeat(43)} language="en" onLanguageChange={() => {}} onBack={() => {}} onRegistration={() => {}} onRestart={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Continue' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('browser permission changed')
+  expect(screen.queryByText('user@example.test')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Initial setup' })).toBeNull()
+})
+
+test('recovery shows a neutral result and rejects real addresses', async () => {
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ message: 'Neutral' }), { status: 202 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const user = userEvent.setup()
+  render(<RecoveryPage language="en" onLanguageChange={() => {}} onBack={() => {}} />)
+  const email = screen.getByLabelText('Synthetic email address')
+  await user.clear(email)
+  await user.type(email, 'user@example.com')
+  await user.click(screen.getByRole('button', { name: 'Request setup email' }))
+  expect(screen.getByRole('alert').textContent).toContain('synthetic address')
+  expect(fetchMock).not.toHaveBeenCalled()
+  await user.clear(email)
+  await user.type(email, 'user@example.test')
+  await user.click(screen.getByRole('button', { name: 'Request setup email' }))
+  expect((await screen.findByRole('status')).textContent).toContain('may send')
+  expect(fetchMock).toHaveBeenCalledWith('/initial-password-setup/restart', expect.objectContaining({
+    body: JSON.stringify({ email: 'user@example.test' }),
+  }))
+})
+
+test('an unknown confirmation outcome does not automatically retry', async () => {
+  const fetchMock = vi.fn(async () => { throw new Error('Connection lost') })
+  vi.stubGlobal('fetch', fetchMock)
+  const user = userEvent.setup()
+  render(<VerificationPage kind="verification" token={'a'.repeat(43)} language="en" onLanguageChange={() => {}} onBack={() => {}} onRegistration={() => {}} onRestart={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('could not determine the result')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Request a setup email' })).toBeDefined()
 })
 
 test('does not present malformed registration responses as successful', async () => {

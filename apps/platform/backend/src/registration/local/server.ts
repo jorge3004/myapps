@@ -7,6 +7,18 @@ import { MemoryRegistrationStore, SimulatedVerificationInbox } from './memoryAda
 export const LOCAL_FRONTEND_ORIGIN = 'http://127.0.0.1:4177'
 export const NEUTRAL_MESSAGE = 'If this address is eligible, we may send verification instructions.'
 export const RESEND_MESSAGE = 'If an account with this email needs verification, we may send a link. Check your inbox and spam folder.'
+export const SETUP_MESSAGE = 'If this address is eligible, we may send initial setup instructions.'
+const SETUP_COOKIE = '__Host-ri-local-setup'
+const TOKEN = /^[A-Za-z0-9_-]{43}$/
+const MARKER = /^[a-f0-9]{32}$/
+
+function setupCookie(header: string | undefined): string | undefined {
+  const cookies = (header ?? '').split(';').map((part) => part.trim())
+    .filter((part) => part.startsWith(`${SETUP_COOKIE}=`))
+  if (cookies.length !== 1) return undefined
+  const value = cookies[0]?.slice(SETUP_COOKIE.length + 1)
+  return value && TOKEN.test(value) ? value : undefined
+}
 
 export function createLocalRegistrationServer(env: NodeJS.ProcessEnv = process.env, now: () => number = Date.now) {
   if (env.LOCAL_REGISTRATION !== 'enabled' || env.REGISTRATION_STORAGE !== 'memory' || env.NODE_ENV?.toLowerCase() === 'production') {
@@ -33,14 +45,44 @@ export function createLocalRegistrationServer(env: NodeJS.ProcessEnv = process.e
         if (!matchesCode(request.headers['x-local-inbox-code'], code)) return respondJson(response, 403, { error: 'Forbidden' })
         return respondJson(response, 200, { messages: inbox.list() })
       }
-      if (request.method !== 'POST' ||
-          (request.url !== '/registrations' && request.url !== '/email-verification/resend')) {
+      const emailPaths = ['/registrations', '/email-verification/resend', '/initial-password-setup/restart']
+      const confirmationPaths = ['/email-verification/confirm', '/initial-password-setup/confirm']
+      const readinessPath = '/initial-password-setup/readiness'
+      if (request.method !== 'POST' || !request.url ||
+          (!emailPaths.includes(request.url) && !confirmationPaths.includes(request.url) && request.url !== readinessPath)) {
         return respondJson(response, 404, { error: 'Not found' })
+      }
+      if ((confirmationPaths.includes(request.url) || request.url === readinessPath) &&
+          request.headers.origin !== LOCAL_FRONTEND_ORIGIN) {
+        return respondJson(response, 403, { error: 'Forbidden' })
       }
       if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
         return respondJson(response, 400, { error: 'Invalid request' })
       }
       const input = await readJsonObject(request)
+      if (confirmationPaths.includes(request.url)) {
+        if (!input || Object.keys(input).some((key) => key !== 'token' && key !== 'marker') ||
+            typeof input.token !== 'string' || !TOKEN.test(input.token) ||
+            typeof input.marker !== 'string' || !MARKER.test(input.marker)) {
+          return respondJson(response, 400, { error: 'Invalid link or request' })
+        }
+        const result = await service.confirm(request.url === '/email-verification/confirm' ? 'verification' : 'setup', input.token, input.marker)
+        if (!result) return respondJson(response, 400, { error: 'Invalid link or request' })
+        response.writeHead(204, {
+          'Set-Cookie': `${SETUP_COOKIE}=${result.permission}; Expires=${new Date(result.expiresAt).toUTCString()}; Path=/; Secure; HttpOnly; SameSite=Strict`,
+        })
+        return response.end()
+      }
+      if (request.url === readinessPath) {
+        if (!input || Object.keys(input).some((key) => key !== 'marker') ||
+            typeof input.marker !== 'string' || !MARKER.test(input.marker)) {
+          return respondJson(response, 400, { error: 'Invalid request' })
+        }
+        const permission = setupCookie(request.headers.cookie)
+        const email = permission ? await service.checkPermission(permission, input.marker) : undefined
+        if (!email) return respondJson(response, 403, { error: 'Setup unavailable' })
+        return respondJson(response, 200, { email })
+      }
       if (!input || Object.keys(input).some((key) => key !== 'email') ||
           typeof input.email !== 'string' || input.email.length > 77 ||
           !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@example\.test$/i.test(input.email)) {
@@ -49,6 +91,10 @@ export function createLocalRegistrationServer(env: NodeJS.ProcessEnv = process.e
       if (request.url === '/registrations') {
         await service.register(input.email)
         return respondJson(response, 202, { message: NEUTRAL_MESSAGE })
+      }
+      if (request.url === '/initial-password-setup/restart') {
+        await service.requestSetupRestart(input.email)
+        return respondJson(response, 202, { message: SETUP_MESSAGE })
       }
       await service.resend(input.email)
       return respondJson(response, 202, { message: RESEND_MESSAGE })

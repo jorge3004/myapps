@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Registration and resend have local-only synthetic-data implementations that produce placeholders, not links. Confirmation is not implemented. No endpoint is ready for real users. Email correction is not yet specified.",
+    "description": "Exploratory contract only. Registration, verification, and initial-setup recovery have local-only synthetic-data implementations with simulated links. No endpoint is ready for real users. Password setup, sign-in, and email correction are not implemented.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -15,7 +15,7 @@
     },
     {
       "url": "http://127.0.0.1:4176",
-      "description": "Explicitly started local-only registration and resend API; confirmation is not implemented. Synthetic data only."
+      "description": "Explicitly started local-only synthetic registration, verification, and setup-recovery API."
     }
   ],
   "tags": [
@@ -34,7 +34,7 @@
         "operationId": "requestIndependentRegistration",
         "tags": ["Registration"],
         "summary": "Start independent registration",
-        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. Accept an email address only; required name information and initial password are planned after email confirmation. The local service returns the same neutral response for new and duplicate addresses and simulated delivery failures; its inbox contains placeholders, not usable verification links. Production account privacy, duplicate handling, delivery failure, abuse controls, timing defenses, and atomic persistence require further design and testing.",
+        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. Accept an email address only; required name information and initial password are planned after email confirmation. The local service returns the same neutral response for new and duplicate addresses and simulated delivery failures; its protected inbox contains local-only simulated links. Production account privacy, duplicate handling, delivery failure, abuse controls, timing defenses, and atomic persistence require further design and testing.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -89,7 +89,7 @@
         "operationId": "requestEmailVerificationResend",
         "tags": ["Email verification"],
         "summary": "Request another email-verification link",
-        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. The local service returns the same neutral response for eligible, unknown, and throttled addresses and simulated delivery failures. It enforces 60 seconds after the initial attempt and between resend attempts, including throttled attempts, and creates only simulated inbox placeholders, not verification links. Production responses must remain neutral regardless of account existence, verification status, delivery outcome, or account-specific throttling. A resend must not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
+        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. The local service returns the same neutral response for eligible, unknown, and throttled addresses and simulated delivery failures. It enforces 60 seconds after the initial attempt and between resend attempts, including throttled attempts, and creates local-only simulated links. Production responses must remain neutral regardless of account existence, verification status, delivery outcome, or account-specific throttling. A resend must not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -143,8 +143,46 @@
       "post": {
         "operationId": "confirmEmailVerification",
         "tags": ["Email verification"],
+        "parameters": [{ "$ref": "#/components/parameters/LocalFrontendOrigin" }],
         "summary": "Confirm an email-verification link",
-        "description": "Proposed operation: the person explicitly confirms a link. Opening a link alone must not invoke this operation. A valid link is single-use, expires 24 hours after issuance, and successful verification invalidates other links for that address. The link does not create a sign-in session or grant application access. The verification token is submitted in the request body and must not be logged. New independent registrants choose a password after confirmation using a 15-minute initial-password-only permission. This draft does not specify the secure handoff to password setup; do not implement it until that handoff, interruption recovery, and existing unverified-account handling are designed.",
+        "description": "Implemented only for synthetic local accounts. Explicit confirmation atomically verifies the address, invalidates its verification links, and creates a 15-minute initial-setup permission. Opening a link does not invoke this operation. The permission is not a session and grants no application access. Exact local frontend Origin and JSON are required. Production security, persistence, real delivery, and existing-account behavior remain unimplemented.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LocalConfirmation" }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Synthetic email verified; the local limited setup permission is set in an HttpOnly cookie. No session or application access is granted.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Host-only __Host-ri-local-setup cookie, Secure, HttpOnly, SameSite=Strict, Path=/; the server enforces the 15-minute expiry.",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification link, including an expired or already-used link. No account information is disclosed."
+          },
+          "403": {
+            "description": "Missing or unexpected local frontend Origin."
+          },
+          "503": {
+            "description": "Verification is temporarily unavailable or its outcome is unknown; no verification success is claimed."
+          }
+        }
+      }
+    },
+    "/initial-password-setup/restart": {
+      "post": {
+        "operationId": "requestInitialSetupRestart",
+        "tags": ["Registration"],
+        "summary": "Request a new initial setup link",
+        "description": "Local synthetic-data implementation only. Returns a neutral response for unknown, unverified, or eligible addresses; creates a simulated link only for an eligible verified registration. Production abuse controls, timing privacy, and delivery are not implemented.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -153,32 +191,108 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["token"],
-                "properties": {
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "writeOnly": true,
-                    "description": "Unpredictable verification secret from the link; never a session credential. Format and size remain to be designed."
-                  }
-                }
+                "required": ["email"],
+                "properties": { "email": { "type": "string", "format": "email", "description": "Local implementation accepts example.test addresses only." } }
               }
             }
           }
         },
         "responses": {
+          "202": {
+            "description": "Neutral response; does not confirm eligibility or delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "additionalProperties": false, "required": ["message"],
+                  "properties": { "message": { "type": "string", "example": "If this address is eligible, we may send initial setup instructions." } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid synthetic address or malformed request." },
+          "503": { "description": "The local operation failed; production failure privacy remains to be designed." }
+        }
+      }
+    },
+    "/initial-password-setup/confirm": {
+      "post": {
+        "operationId": "confirmInitialSetupRestart",
+        "tags": ["Registration"],
+        "parameters": [{ "$ref": "#/components/parameters/LocalFrontendOrigin" }],
+        "summary": "Confirm an initial setup link",
+        "description": "Local synthetic-data implementation only. Explicit confirmation consumes this setup link and creates a 15-minute limited permission; opening the link does neither. Earlier unused links and permissions remain valid. Exact local frontend Origin and JSON are required.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LocalConfirmation" } } }
+        },
+        "responses": {
           "204": {
-            "description": "Email verified. No session or application access is granted."
+            "description": "The limited local setup permission is set in an HttpOnly cookie; no session is created.",
+            "headers": { "Set-Cookie": { "description": "Host-only __Host-ri-local-setup cookie, Secure, HttpOnly, SameSite=Strict, Path=/.", "schema": { "type": "string" } } }
           },
-          "400": {
-            "description": "Invalid request or verification link, including an expired or already-used link. No account information is disclosed."
+          "400": { "description": "Invalid, expired, used, or ineligible link, or malformed request." },
+          "403": { "description": "Missing or unexpected local frontend Origin." },
+          "503": { "description": "The result is unavailable or unknown; do not automatically retry." }
+        }
+      }
+    },
+    "/initial-password-setup/readiness": {
+      "post": {
+        "operationId": "checkInitialSetupReadiness",
+        "tags": ["Registration"],
+        "parameters": [{ "$ref": "#/components/parameters/LocalFrontendOrigin" }],
+        "summary": "Check the limited local setup permission",
+        "description": "Local synthetic-data implementation only. Requires the setup cookie, matching page marker, exact local frontend Origin, and JSON. It does not extend the permission or establish a session.",
+        "security": [{ "LocalSetupCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["marker"],
+            "properties": { "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Per-page flow marker, not an authentication credential." } }
+          } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The cookie and marker match an unexpired local permission.",
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["email"],
+              "properties": { "email": { "type": "string", "format": "email", "description": "Verified synthetic address." } }
+            } } }
           },
-          "429": {
-            "description": "Request rate limit exceeded. Abuse safeguards and retry behavior remain to be designed."
-          },
-          "503": {
-            "description": "Verification is temporarily unavailable or its outcome is unknown; no verification success is claimed."
-          }
+          "400": { "description": "Malformed request." },
+          "403": { "description": "Setup permission unavailable, or missing or unexpected Origin; no address is returned." },
+          "503": { "description": "The local operation failed." }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "LocalFrontendOrigin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "description": "Exact local frontend origin. Origin is not authentication.",
+        "schema": { "type": "string", "enum": ["http://127.0.0.1:4177"] }
+      }
+    },
+    "securitySchemes": {
+      "LocalSetupCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-ri-local-setup",
+        "description": "Local-only initial-setup permission, not an authenticated session."
+      }
+    },
+    "schemas": {
+      "LocalConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "marker"],
+        "properties": {
+          "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "writeOnly": true, "description": "Local simulated link secret; do not log." },
+          "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Per-page flow marker, not an authentication credential." }
         }
       }
     }

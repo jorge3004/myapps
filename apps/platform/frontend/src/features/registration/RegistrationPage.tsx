@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { PortalHeader } from '../auth/PortalHeader'
 import type { Language } from '../auth/messages'
+import { isSyntheticEmail } from './syntheticEmail'
 
 const copy = {
   en: {
@@ -12,9 +13,9 @@ const copy = {
     resendWait: 'Wait at least 60 seconds between requests. A request does not guarantee that an email will be sent.',
     resendNeutral: 'If an account with this email needs verification, we may send a link. Check your inbox and spam folder.',
     resendFailed: 'The request is unavailable. Try again later.',
-    unavailable: 'This is a local test. Verification confirmation, passwords, sign-in, and recovery are not available yet.',
+    unavailable: 'This is a local test. Names, passwords, and sign-in are not available.',
     different: 'Try a different address', differentHelp: 'A different address starts a separate attempt; it does not change or delete the earlier one.',
-    signIn: 'Return to sign-in', invalid: 'Enter a valid synthetic address ending in @example.test.',
+    restart: 'Request initial setup email', signIn: 'Return to sign-in', invalid: 'Enter a valid synthetic address ending in @example.test.',
     failed: 'Registration is unavailable. Check that the local API is running and try again.',
   },
   es: {
@@ -26,15 +27,16 @@ const copy = {
     resendWait: 'Espera al menos 60 segundos entre solicitudes. Una solicitud no garantiza el envío de un correo.',
     resendNeutral: 'Si una cuenta con este correo necesita verificación, podríamos enviar un enlace. Revisa tu bandeja de entrada y spam.',
     resendFailed: 'La solicitud no está disponible. Inténtalo más tarde.',
-    unavailable: 'Esta es una prueba local. La confirmación, las contraseñas, el inicio de sesión y la recuperación aún no están disponibles.',
+    unavailable: 'Esta es una prueba local. Los nombres, las contraseñas y el inicio de sesión no están disponibles.',
     different: 'Probar otra dirección', differentHelp: 'Una dirección diferente inicia otro intento; no cambia ni borra el anterior.',
-    signIn: 'Volver al inicio de sesión', invalid: 'Ingresa una dirección sintética válida que termine en @example.test.',
+    restart: 'Solicitar correo de configuración inicial', signIn: 'Volver al inicio de sesión', invalid: 'Ingresa una dirección sintética válida que termine en @example.test.',
     failed: 'El registro no está disponible. Verifica que la API local esté activa e inténtalo de nuevo.',
   },
 } as const
 
-export function RegistrationPage({ onBack, language, onLanguageChange }: {
+export function RegistrationPage({ onBack, onRestart, language, onLanguageChange }: {
   onBack: () => void
+  onRestart: () => void
   language: Language
   onLanguageChange: (language: Language) => void
 }) {
@@ -72,7 +74,7 @@ export function RegistrationPage({ onBack, language, onLanguageChange }: {
     event.preventDefault()
     if (submitting) return
     setError('')
-    if (email.length > 77 || !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@example\.test$/i.test(email)) {
+    if (!isSyntheticEmail(email)) {
       setError('invalid')
       return
     }
@@ -137,6 +139,7 @@ export function RegistrationPage({ onBack, language, onLanguageChange }: {
               <button className="sign-in-button registration-submit" type="submit" disabled={submitting}>{submitting ? t.sending : t.submit}</button>
             </form>
           )}
+          <button className="registration-link" type="button" onClick={onRestart}>{t.restart}</button>
           <button className="registration-link" type="button" onClick={onBack}>{t.signIn}</button>
         </article>
       </main>

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 export interface PendingRegistration {
   id: string
@@ -9,17 +9,29 @@ export interface PendingRegistration {
 }
 
 export interface RegistrationStore {
-  insertPendingIfAbsent(registration: PendingRegistration): Promise<boolean>
-  claimResend(emailKey: string, now: number): Promise<{ id: string; email: string } | undefined>
+  insertPendingIfAbsent(registration: PendingRegistration, linkHash: string): Promise<boolean>
+  claimResend(emailKey: string, now: number, linkHash: string): Promise<{ id: string; email: string } | undefined>
+  issueSetupLink(emailKey: string, now: number, linkHash: string): Promise<{ id: string; email: string } | undefined>
+  confirmLink(kind: 'verification' | 'setup', linkHash: string, permissionHash: string, marker: string, now: number): Promise<boolean>
+  checkPermission(permissionHash: string, marker: string, now: number): Promise<string | undefined>
   recordDelivery(id: string, outcome: 'accepted' | 'failed'): Promise<void>
 }
 
 export interface VerificationDelivery {
-  send(email: string): Promise<void>
+  send(email: string, type: 'verification' | 'setup', token: string): Promise<void>
+}
+
+function hash(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function secret(): string {
+  return randomBytes(32).toString('base64url')
 }
 
 export class RegistrationService {
   private lastTime = 0
+  private verificationOperations: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly store: RegistrationStore,
@@ -29,21 +41,64 @@ export class RegistrationService {
   ) {}
 
   async register(email: string): Promise<void> {
-    const registration: PendingRegistration = {
-      id: randomUUID(),
-      email,
-      emailKey: email.toLowerCase(),
-      delivery: 'pending',
-      lastVerificationAttemptAt: this.currentTime(),
-    }
-    if (!await this.store.insertPendingIfAbsent(registration)) return
+    await this.withVerificationOrder(async () => {
+      const token = secret()
+      const registration: PendingRegistration = {
+        id: randomUUID(),
+        email,
+        emailKey: email.toLowerCase(),
+        delivery: 'pending',
+        lastVerificationAttemptAt: this.currentTime(),
+      }
+      if (!await this.store.insertPendingIfAbsent(registration, hash(token))) return
 
-    await this.sendVerification(registration)
+      await this.send(registration, 'verification', token)
+    })
   }
 
   async resend(email: string): Promise<void> {
-    const registration = await this.store.claimResend(email.toLowerCase(), this.currentTime())
-    if (registration) await this.sendVerification(registration)
+    await this.withVerificationOrder(async () => {
+      const token = secret()
+      const registration = await this.store.claimResend(email.toLowerCase(), this.currentTime(), hash(token))
+      if (registration) await this.send(registration, 'verification', token)
+    })
+  }
+
+  async requestSetupRestart(email: string): Promise<void> {
+    const token = secret()
+    const registration = await this.store.issueSetupLink(email.toLowerCase(), this.currentTime(), hash(token))
+    if (registration) await this.send(registration, 'setup', token)
+  }
+
+  async confirm(kind: 'verification' | 'setup', token: string, marker: string): Promise<{ permission: string; expiresAt: number } | undefined> {
+    if (kind === 'verification') {
+      return this.withVerificationOrder(() => this.confirmLink(kind, token, marker))
+    }
+    return this.confirmLink(kind, token, marker)
+  }
+
+  private async confirmLink(kind: 'verification' | 'setup', token: string, marker: string): Promise<{ permission: string; expiresAt: number } | undefined> {
+    const now = this.currentTime()
+    if (!Number.isSafeInteger(now + 900_000) || !Number.isFinite(new Date(now + 900_000).getTime())) throw new Error('Clock value is too large')
+    const permission = secret()
+    if (!await this.store.confirmLink(kind, hash(token), hash(permission), marker, now)) return undefined
+    return { permission, expiresAt: now + 900_000 }
+  }
+
+  private async withVerificationOrder<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.verificationOperations
+    let release!: () => void
+    this.verificationOperations = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    try {
+      return await operation()
+    } finally {
+      release()
+    }
+  }
+
+  async checkPermission(permission: string, marker: string): Promise<string | undefined> {
+    return this.store.checkPermission(hash(permission), marker, this.currentTime())
   }
 
   private currentTime(): number {
@@ -54,9 +109,9 @@ export class RegistrationService {
     return now
   }
 
-  private async sendVerification(registration: { id: string; email: string }): Promise<void> {
+  private async send(registration: { id: string; email: string }, type: 'verification' | 'setup', token: string): Promise<void> {
     try {
-      await this.delivery.send(registration.email)
+      await this.delivery.send(registration.email, type, token)
     } catch {
       await this.store.recordDelivery(registration.id, 'failed')
       this.reportDeliveryFailure()
