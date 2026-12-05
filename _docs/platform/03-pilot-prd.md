@@ -120,14 +120,14 @@ For example, a school workspace could be used with JIR3D and a future architectu
 ### Language, appearance, and operations
 
 - **PL-11:** Shared platform interfaces support English and Spanish. Start with the browser or device language when supported; otherwise ask the user to choose. Let a signed-in user choose and save a language preference to their account, and use that preference when signed in. Define signed-out behavior and translation boundaries.
-- **PL-59:** For the pilot, provide light and dark themes for shared platform interfaces and JIR3D. Follow the device's theme setting by default, and let the user explicitly choose light or dark or return to following the device. Both themes must remain readable and usable. Preference persistence, cross-device and cross-application behavior, and fallback when the device setting is unavailable remain to be designed.
+- **PL-59:** For the pilot, provide light and dark themes for shared platform interfaces and JIR3D. Follow changes to the device's theme by default and let the user explicitly choose light or dark while signed in or out. Remember a manual choice in the current browser for each site. A control to return to following the device is deferred. Account synchronization is not implemented: when added, restore an existing account preference at sign-in; if none exists, start with the browser's manual choice, or follow the device when there is no manual choice. Define and verify account synchronization and signed-out caching before implementation. Both themes must remain readable and usable.
 - **PL-12:** Define and implement appropriate audit, credential protection, operational recovery, and access controls before pilot deployment. Audit details and retention remain open.
 
 ## 4. Draft acceptance examples
 
 These are examples for review, not a complete test plan:
 
-- Platform and JIR3D interfaces follow the device theme by default; a user can choose light or dark and return to the device setting.
+- Platform and JIR3D interfaces follow device theme changes by default; a user can choose light or dark and retain that manual choice.
 - An authorized Access Manager can invite a participant and grant JIR3D access within their authority; an unauthorized actor cannot make that change.
 - A person can create a shared account without an invitation; registration alone does not grant access to protected applications or printers.
 - After independent registration, a verification email is attempted automatically. The unsigned response remains neutral; where account-specific status can be shown safely, provider acceptance, failure, and unknown outcomes are communicated accurately. The user can request another email.

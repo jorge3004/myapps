@@ -1,23 +1,41 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
 import type { Language } from '../auth/messages'
+import { ThemeProvider } from '../auth/ThemeProvider'
 import { LocalTestBanner, LocalTesterInbox } from './LocalTesterInbox'
 import { RegistrationPage } from './RegistrationPage'
 import { VerificationPage } from './VerificationPage'
 import { RecoveryPage } from './RecoveryPage'
+
+function render(element: ReactElement) {
+  return renderComponent(element, { wrapper: ThemeProvider })
+}
 
 function RegistrationHarness() {
   const [language, setLanguage] = useState<Language>('en')
   return <RegistrationPage onBack={() => {}} onRestart={() => {}} language={language} onLanguageChange={setLanguage} />
 }
 
+test('theme remains selected across registration and recovery screens and translates with the language', async () => {
+  const user = userEvent.setup()
+  const view = render(<RegistrationHarness />)
+  await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
+  await user.click(screen.getByRole('button', { name: 'Español' }))
+  expect(screen.getByRole('button', { name: 'Cambiar al tema claro' })).toBeDefined()
+  view.rerender(<RecoveryPage language="es" onLanguageChange={() => {}} onBack={() => {}} />)
+  expect(screen.getByRole('button', { name: 'Cambiar al tema claro' })).toBeDefined()
+  expect(document.documentElement.dataset.theme).toBe('dark')
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
   document.documentElement.lang = 'en'
 })
 

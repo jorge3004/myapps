@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { SignInPage } from './features/auth/SignInPage'
+import { ThemeProvider } from './features/auth/ThemeProvider'
 import type { Language } from './features/auth/messages'
 import { LocalTestBanner, LocalTesterInbox } from './features/registration/LocalTesterInbox'
 import { RegistrationPage } from './features/registration/RegistrationPage'
@@ -21,7 +22,7 @@ function captureLocalLink(): { kind: 'verification' | 'setup'; token: string | n
 
 const initialLink = captureLocalLink()
 
-function App() {
+function AppContent() {
   const [page, setPage] = useState<'signIn' | 'registration' | 'recovery' | 'link'>(initialLink ? 'link' : 'signIn')
   const [language, setLanguage] = useState<Language>(initialLink?.language ?? 'en')
   function navigate(next: 'signIn' | 'registration' | 'recovery') {
@@ -47,6 +48,10 @@ function App() {
       onStartRegistration={localRegistration ? () => navigate('registration') : undefined}
     />
   )
+}
+
+function App() {
+  return <ThemeProvider><AppContent /></ThemeProvider>
 }
 
 export default App

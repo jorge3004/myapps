@@ -3,6 +3,9 @@ export type Language = 'en' | 'es'
 export const messages = {
   en: {
     language: 'Language',
+    switchToLight: 'Switch to light theme',
+    switchToDark: 'Switch to dark theme',
+    themeStorageError: 'The theme preference could not be saved or read; it may reset when you return.',
     brandTag: 'Account portal',
     title: 'Sign in to Rivera Ideas',
     subtitle: 'Enter your email and password to continue with your Rivera Ideas account.',
@@ -17,6 +20,9 @@ export const messages = {
   },
   es: {
     language: 'Idioma',
+    switchToLight: 'Cambiar al tema claro',
+    switchToDark: 'Cambiar al tema oscuro',
+    themeStorageError: 'No se pudo guardar o leer la preferencia de tema; podría restablecerse al volver.',
     brandTag: 'Portal de cuenta',
     title: 'Inicia sesión en Rivera Ideas',
     subtitle: 'Ingresa tu correo electrónico y contraseña para continuar con tu cuenta de Rivera Ideas.',
