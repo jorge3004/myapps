@@ -4,6 +4,8 @@ This package contains local-only, in-memory models for testing session, applicat
 
 The model is not a production storage adapter or an authorization interface. In particular, its fixture methods and account-wide revocation have no actor authorization or audit. Real bootstrap, authentication, session transport, transactions, error handling, and integration are still to be designed and verified.
 
+The [JIR3D local access example](../../jir3d/backend/README.md) exercises the platform's application checks in process with synthetic sessions. It does not expose a server or implement a production authorization handoff.
+
 From the repository root:
 
 ```sh

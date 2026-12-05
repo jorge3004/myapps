@@ -5,7 +5,7 @@ const IDLE_LIMIT_MS = 60 * 60 * 1000
 const ABSOLUTE_LIMIT_MS = 12 * 60 * 60 * 1000
 
 type SessionFailure = 'invalid-session' | 'revoked' | 'expired' | 'account-disabled'
-type AccessResult = { status: 'allowed' } | { status: SessionFailure | 'email-unverified' | 'mfa-required' | 'access-denied' }
+export type AccessResult = { status: 'allowed' } | { status: SessionFailure | 'email-unverified' | 'mfa-required' | 'access-denied' }
 type SessionResult =
   | { status: 'active'; session: LocalSession; account: SimulatedAccount }
   | { status: SessionFailure }
