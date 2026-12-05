@@ -139,6 +139,7 @@ test('delivery failures are recorded and reported while storage failures propaga
     async issueSetupLink() { return { id: 'test-id', email: 'user@example.test' } },
     async confirmLink() { return true },
     async checkPermission() { return undefined },
+    async completeSetup() { return false },
     async recordDelivery(_id, outcome) { outcomes.push(outcome) },
   }
   const service = new RegistrationService(store, { async send() { throw new Error('Unavailable') } }, () => { reported = true })
@@ -155,6 +156,7 @@ test('delivery failures are recorded and reported while storage failures propaga
     async issueSetupLink() { throw new Error('Storage unavailable') },
     async confirmLink() { throw new Error('Storage unavailable') },
     async checkPermission() { throw new Error('Storage unavailable') },
+    async completeSetup() { throw new Error('Storage unavailable') },
     async recordDelivery() { throw new Error('Unexpected call') },
   }
   const failingService = new RegistrationService(failingStore, new SimulatedVerificationInbox(), () => {})
@@ -323,4 +325,212 @@ test('competing confirmations of the same restart link issue only one permission
     service.confirm('setup', restart.token, marker),
   ])
   assert.equal(results.filter(Boolean).length, 1)
+})
+
+test('setup completion waits for in-flight restart delivery', async () => {
+  const messages: { type: 'verification' | 'setup'; token: string }[] = []
+  let releaseDelivery!: () => void
+  let signalDeliveryStarted!: () => void
+  const deliveryStarted = new Promise<void>((resolve) => { signalDeliveryStarted = resolve })
+  const blockedDelivery = new Promise<void>((resolve) => { releaseDelivery = resolve })
+  const delivery: VerificationDelivery = {
+    async send(_email, type, token) {
+      if (type === 'setup') {
+        signalDeliveryStarted()
+        await blockedDelivery
+      }
+      messages.push({ type, token })
+    },
+  }
+  const service = new RegistrationService(new MemoryRegistrationStore(), delivery, () => {}, () => 0)
+  const marker = 'a'.repeat(32)
+  const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '' }
+  await service.register('user@example.test')
+  const verification = messages[0]
+  assert.ok(verification)
+  const permission = await service.confirm('verification', verification.token, marker)
+  assert.ok(permission)
+
+  const restart = service.requestSetupRestart('user@example.test')
+  await deliveryStarted
+  let completed = false
+  const completion = service.completeSetup(permission.permission, marker, profile).then((result) => {
+    completed = true
+    return result
+  })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const completedBeforeDelivery = completed
+  releaseDelivery()
+  await restart
+  assert.equal(await completion, true)
+  assert.equal(completedBeforeDelivery, false)
+  const setupLink = messages[1]
+  assert.ok(setupLink)
+  assert.equal(await service.confirm('setup', setupLink.token, marker), undefined)
+  await service.requestSetupRestart('user@example.test')
+  assert.equal(messages.length, 2)
+})
+
+test('setup confirmation and completion are ordered even when confirmation pauses after committing', async () => {
+  let holdConfirmation = false
+  let signalConfirmationCommitted!: () => void
+  let releaseConfirmation!: () => void
+  const confirmationCommitted = new Promise<void>((resolve) => { signalConfirmationCommitted = resolve })
+  const blockedConfirmation = new Promise<void>((resolve) => { releaseConfirmation = resolve })
+  class DelayedConfirmationStore extends MemoryRegistrationStore {
+    override async confirmLink(...args: Parameters<MemoryRegistrationStore['confirmLink']>): Promise<boolean> {
+      const result = await super.confirmLink(...args)
+      if (holdConfirmation && args[0] === 'setup') {
+        signalConfirmationCommitted()
+        await blockedConfirmation
+      }
+      return result
+    }
+  }
+  const inbox = new SimulatedVerificationInbox()
+  const service = new RegistrationService(new DelayedConfirmationStore(), inbox, () => {}, () => 0)
+  const marker = 'a'.repeat(32)
+  const otherMarker = 'b'.repeat(32)
+  const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '' }
+  await service.register('user@example.test')
+  const verification = inbox.list()[0]
+  assert.ok(verification)
+  const permission = await service.confirm('verification', verification.token, marker)
+  assert.ok(permission)
+  await service.requestSetupRestart('user@example.test')
+  const restart = inbox.list()[1]
+  assert.ok(restart)
+
+  holdConfirmation = true
+  const confirmation = service.confirm('setup', restart.token, otherMarker)
+  await confirmationCommitted
+  let completed = false
+  const completion = service.completeSetup(permission.permission, marker, profile).then((result) => {
+    completed = true
+    return result
+  })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const completedBeforeConfirmationReturned = completed
+  releaseConfirmation()
+  const newPermission = await confirmation
+  assert.ok(newPermission)
+  assert.equal(await completion, true)
+  assert.equal(completedBeforeConfirmationReturned, false)
+  assert.equal(await service.checkPermission(newPermission.permission, otherMarker), undefined)
+})
+
+test('a restart confirmation waits for an in-flight setup completion', async () => {
+  let signalCompletionStarted!: () => void
+  let releaseCompletion!: () => void
+  const completionStarted = new Promise<void>((resolve) => { signalCompletionStarted = resolve })
+  const blockedCompletion = new Promise<void>((resolve) => { releaseCompletion = resolve })
+  class DelayedCompletionStore extends MemoryRegistrationStore {
+    override async completeSetup(...args: Parameters<MemoryRegistrationStore['completeSetup']>): Promise<boolean> {
+      signalCompletionStarted()
+      await blockedCompletion
+      return super.completeSetup(...args)
+    }
+  }
+  const inbox = new SimulatedVerificationInbox()
+  const service = new RegistrationService(new DelayedCompletionStore(), inbox, () => {}, () => 0)
+  const marker = 'a'.repeat(32)
+  const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '' }
+  await service.register('user@example.test')
+  const verification = inbox.list()[0]
+  assert.ok(verification)
+  const permission = await service.confirm('verification', verification.token, marker)
+  assert.ok(permission)
+  await service.requestSetupRestart('user@example.test')
+  const restart = inbox.list()[1]
+  assert.ok(restart)
+
+  const completion = service.completeSetup(permission.permission, marker, profile)
+  await completionStarted
+  let confirmed = false
+  const confirmation = service.confirm('setup', restart.token, marker).then((result) => {
+    confirmed = true
+    return result
+  })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const confirmedBeforeCompletion = confirmed
+  releaseCompletion()
+  assert.equal(await completion, true)
+  assert.equal(await confirmation, undefined)
+  assert.equal(confirmedBeforeCompletion, false)
+})
+
+test('local setup accepts only fictional fixtures and consumes all setup links and permissions', async (t) => {
+  const { base, code, register, inbox } = await fixture(t)
+  const marker = 'a'.repeat(32)
+  const otherMarker = 'b'.repeat(32)
+  const post = (path: string, body: object, headers: Record<string, string> = {}) => fetch(`${base}${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: LOCAL_FRONTEND_ORIGIN, ...headers },
+    body: JSON.stringify(body),
+  })
+  const messages = async () => (await (await inbox(code)).json() as { messages: { token: string }[] }).messages
+  await register('user@example.test')
+  const initial = (await messages())[0]
+  assert.ok(initial)
+  const confirmed = await post('/email-verification/confirm', { token: initial.token, marker })
+  const cookie = confirmed.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(cookie)
+  await post('/initial-password-setup/restart', { email: 'user@example.test' })
+  const restart = (await messages())[1]
+  assert.ok(restart)
+  const restarted = await post('/initial-password-setup/confirm', { token: restart.token, marker: otherMarker })
+  const otherCookie = restarted.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(otherCookie)
+  await post('/initial-password-setup/restart', { email: 'user@example.test' })
+  const unusedLink = (await messages())[2]
+  assert.ok(unusedLink)
+  const fields = { marker, givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '', password: 'local test password' }
+  const path = '/initial-password-setup/complete'
+  assert.equal((await post(path, { ...fields, password: '123456789012' }, { Cookie: cookie })).status, 400)
+  assert.equal((await post(path, { ...fields, givenNames: 'Someone else' }, { Cookie: cookie })).status, 400)
+  assert.equal((await post(path, { ...fields, extra: true }, { Cookie: cookie })).status, 400)
+  assert.equal((await post(path, fields)).status, 403)
+  assert.equal((await post(path, { ...fields, marker: otherMarker }, { Cookie: cookie })).status, 403)
+  assert.equal((await post(path, fields, { Cookie: `${cookie}; ${cookie}` })).status, 403)
+  assert.equal((await post(path, fields, { Cookie: cookie, Origin: 'null' })).status, 403)
+  assert.equal((await post('/initial-password-setup/readiness', { marker }, { Cookie: cookie })).status, 200)
+
+  const results = await Promise.all([
+    post(path, fields, { Cookie: cookie }),
+    post(path, { ...fields, marker: otherMarker, secondLastName: 'Example' }, { Cookie: otherCookie }),
+  ])
+  assert.deepEqual(results.map((result) => result.status).sort(), [204, 403])
+  assert.match(results.find((result) => result.status === 204)?.headers.get('set-cookie') ?? '', /Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Strict/)
+  assert.equal((await post('/initial-password-setup/readiness', { marker }, { Cookie: cookie })).status, 403)
+  assert.equal((await post('/initial-password-setup/confirm', { token: unusedLink.token, marker })).status, 400)
+  assert.equal((await post('/initial-password-setup/restart', { email: 'user@example.test' })).status, 202)
+  assert.equal((await messages()).length, 3)
+})
+
+test('local setup rejects an expired permission without completing the account', async (t) => {
+  let time = Date.now()
+  const { base, code, register, inbox } = await fixture(t, () => time)
+  const marker = 'a'.repeat(32)
+  const post = (path: string, body: object, cookie?: string) => fetch(`${base}${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: LOCAL_FRONTEND_ORIGIN, ...(cookie ? { Cookie: cookie } : {}) },
+    body: JSON.stringify(body),
+  })
+  await register('user@example.test')
+  const messages = await (await inbox(code)).json() as { messages: { token: string }[] }
+  const token = messages.messages[0]?.token
+  assert.ok(token)
+  const confirmed = await post('/email-verification/confirm', { token, marker })
+  const cookie = confirmed.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(cookie)
+  time += 900_000
+  const body = { marker, givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '', password: 'local test password' }
+  assert.equal((await post('/initial-password-setup/complete', body, cookie)).status, 403)
+  await post('/initial-password-setup/restart', { email: 'user@example.test' })
+  const updated = await (await inbox(code)).json() as { messages: { token: string }[] }
+  assert.equal(updated.messages.length, 2)
+  const restart = updated.messages[1]?.token
+  assert.ok(restart)
+  const restarted = await post('/initial-password-setup/confirm', { token: restart, marker })
+  const freshCookie = restarted.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(freshCookie)
+  assert.equal((await post('/initial-password-setup/complete', { ...body, secondLastName: 'Example' }, freshCookie)).status, 204)
 })

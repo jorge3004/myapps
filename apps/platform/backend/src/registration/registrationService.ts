@@ -8,12 +8,19 @@ export interface PendingRegistration {
   lastVerificationAttemptAt: number
 }
 
+export interface LocalSetupProfile {
+  givenNames: string
+  firstLastName: string
+  secondLastName: string
+}
+
 export interface RegistrationStore {
   insertPendingIfAbsent(registration: PendingRegistration, linkHash: string): Promise<boolean>
   claimResend(emailKey: string, now: number, linkHash: string): Promise<{ id: string; email: string } | undefined>
   issueSetupLink(emailKey: string, now: number, linkHash: string): Promise<{ id: string; email: string } | undefined>
   confirmLink(kind: 'verification' | 'setup', linkHash: string, permissionHash: string, marker: string, now: number): Promise<boolean>
   checkPermission(permissionHash: string, marker: string, now: number): Promise<string | undefined>
+  completeSetup(permissionHash: string, marker: string, profile: LocalSetupProfile, now: number): Promise<boolean>
   recordDelivery(id: string, outcome: 'accepted' | 'failed'): Promise<void>
 }
 
@@ -31,7 +38,7 @@ function secret(): string {
 
 export class RegistrationService {
   private lastTime = 0
-  private verificationOperations: Promise<void> = Promise.resolve()
+  private registrationOperations: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly store: RegistrationStore,
@@ -41,7 +48,7 @@ export class RegistrationService {
   ) {}
 
   async register(email: string): Promise<void> {
-    await this.withVerificationOrder(async () => {
+    await this.withRegistrationOrder(async () => {
       const token = secret()
       const registration: PendingRegistration = {
         id: randomUUID(),
@@ -57,7 +64,7 @@ export class RegistrationService {
   }
 
   async resend(email: string): Promise<void> {
-    await this.withVerificationOrder(async () => {
+    await this.withRegistrationOrder(async () => {
       const token = secret()
       const registration = await this.store.claimResend(email.toLowerCase(), this.currentTime(), hash(token))
       if (registration) await this.send(registration, 'verification', token)
@@ -65,16 +72,15 @@ export class RegistrationService {
   }
 
   async requestSetupRestart(email: string): Promise<void> {
-    const token = secret()
-    const registration = await this.store.issueSetupLink(email.toLowerCase(), this.currentTime(), hash(token))
-    if (registration) await this.send(registration, 'setup', token)
+    await this.withRegistrationOrder(async () => {
+      const token = secret()
+      const registration = await this.store.issueSetupLink(email.toLowerCase(), this.currentTime(), hash(token))
+      if (registration) await this.send(registration, 'setup', token)
+    })
   }
 
   async confirm(kind: 'verification' | 'setup', token: string, marker: string): Promise<{ permission: string; expiresAt: number } | undefined> {
-    if (kind === 'verification') {
-      return this.withVerificationOrder(() => this.confirmLink(kind, token, marker))
-    }
-    return this.confirmLink(kind, token, marker)
+    return this.withRegistrationOrder(() => this.confirmLink(kind, token, marker))
   }
 
   private async confirmLink(kind: 'verification' | 'setup', token: string, marker: string): Promise<{ permission: string; expiresAt: number } | undefined> {
@@ -85,10 +91,10 @@ export class RegistrationService {
     return { permission, expiresAt: now + 900_000 }
   }
 
-  private async withVerificationOrder<T>(operation: () => Promise<T>): Promise<T> {
-    const previous = this.verificationOperations
+  private async withRegistrationOrder<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.registrationOperations
     let release!: () => void
-    this.verificationOperations = new Promise<void>((resolve) => { release = resolve })
+    this.registrationOperations = new Promise<void>((resolve) => { release = resolve })
     await previous
     try {
       return await operation()
@@ -99,6 +105,10 @@ export class RegistrationService {
 
   async checkPermission(permission: string, marker: string): Promise<string | undefined> {
     return this.store.checkPermission(hash(permission), marker, this.currentTime())
+  }
+
+  async completeSetup(permission: string, marker: string, profile: LocalSetupProfile): Promise<boolean> {
+    return this.withRegistrationOrder(() => this.store.completeSetup(hash(permission), marker, profile, this.currentTime()))
   }
 
   private currentTime(): number {

@@ -225,6 +225,15 @@ This design applies only to a new independent registration with no established p
 
 Before exposure, test exact 15-minute and 24-hour boundaries, scanner opens, resend with older links, replay, account or email changes, two concurrent confirmations and password submissions, failed security checks, storage failures, and lost responses. Verify transaction guarantees against the real persistence adapter; an in-memory model cannot prove them. The OpenAPI confirmation response describes the local handoff only.
 
+#### Local initial-setup testing
+
+The separate local registration slice simulates setup using predefined fictional name and password fixtures, alongside automated tests; this does not change the walkthrough. The existing production minimum password length remains 12 characters.
+
+- Permit only documented synthetic test values in the explicitly enabled local service; reject other names and passwords server-side. Warn testers not to submit real information: rejection cannot prevent an accidental submission from reaching the local service. Never log submitted passwords or names.
+- Keep fixtures and any test controls clearly separate from the user-facing design and unavailable in production. Keep local state in memory, use synthetic addresses, and do not enable real accounts, email, sign-in, or protected access. Test values are not credentials and must never be reused as real passwords.
+- Automated tests cover fixture enforcement, permission expiry and replay, competing submissions, and failure handling. The simulation does not hash or store passwords or implement a compromised-password check. In-memory behavior cannot prove production password-policy enforcement, blocklist coverage, or persistent transaction guarantees.
+- The local service orders registration changes, simulated delivery, setup confirmation, and completion through one in-process queue. A slow delivery delays other queued work. Completion invalidates every remaining permission, even if a confirmation response is delayed; readiness must reject that stale permission. This ordering does not guarantee real email arrival order or distributed coordination.
+
 The first slice is a local test foundation, not a deployable identity service:
 
 - Model accounts, sessions, and application grants separately. Identify an account by a stable ID; associate each session with its account, completed authentication state, creation and activity times, and revocation state. A session must not contain a password or act as proof of application or printer access.

@@ -31,7 +31,7 @@ test('submits synthetic email and shows a neutral pending screen without credent
   await user.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByRole('heading', { name: 'Check for verification instructions' })).toBeDefined()
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Check for verification instructions' }))
-  expect(screen.getByText(/Names, passwords, and sign-in are not available/)).toBeDefined()
+  expect(screen.getByText(/Only fictional setup values are accepted/)).toBeDefined()
   expect(document.querySelector('input[type="password"]')).toBeNull()
   expect(fetchMock).toHaveBeenCalledWith('/registrations', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ email: 'user@example.test' }),
@@ -101,7 +101,53 @@ test('opening a link does not confirm it and setup checks readiness again before
   expect(fetchMock).toHaveBeenLastCalledWith('/initial-password-setup/readiness', expect.objectContaining({
     body: JSON.stringify({ marker: confirmation.marker }),
   }))
-  expect(document.querySelector('input[type="password"]')).toBeNull()
+  expect(screen.getByLabelText('Password')).toBeDefined()
+})
+
+test('local setup rejects other values before sending and completes with fictional fixtures', async () => {
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === '/email-verification/confirm' || path === '/initial-password-setup/complete') return new Response(null, { status: 204 })
+    return new Response(JSON.stringify({ email: 'user@example.test' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const user = userEvent.setup()
+  render(<VerificationPage kind="verification" token={'a'.repeat(43)} language="en" onLanguageChange={() => {}} onBack={() => {}} onRegistration={() => {}} onRestart={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Continue' }))
+  expect(screen.getByText(/Do not enter real names or passwords/)).toBeDefined()
+  expect(screen.getByText(/given name Alex/)).toBeDefined()
+  await user.type(screen.getByLabelText('Given name(s)'), 'Alex')
+  await user.type(screen.getByLabelText('First last name'), 'Sample')
+  await user.type(screen.getByLabelText('Password'), 'not a fixture')
+  await user.click(screen.getByRole('button', { name: 'Complete setup' }))
+  expect(screen.getByRole('alert').textContent).toContain('fictional test values')
+  expect(fetchMock.mock.calls.filter(([path]) => path === '/initial-password-setup/complete')).toHaveLength(0)
+  await user.type(screen.getByLabelText('Password'), 'local test password')
+  await user.click(screen.getByRole('button', { name: 'Complete setup' }))
+  expect(await screen.findByRole('heading', { name: 'Local setup simulated' })).toBeDefined()
+  expect(screen.getByRole('status').textContent).toContain('No real password was saved')
+  expect(fetchMock).toHaveBeenLastCalledWith('/initial-password-setup/complete', expect.objectContaining({ method: 'POST' }))
+})
+
+test('unknown setup outcome does not retry and offers recovery', async () => {
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === '/email-verification/confirm') return new Response(null, { status: 204 })
+    if (path === '/initial-password-setup/complete') throw new Error('Connection lost')
+    return new Response(JSON.stringify({ email: 'user@example.test' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const user = userEvent.setup()
+  render(<VerificationPage kind="verification" token={'a'.repeat(43)} language="en" onLanguageChange={() => {}} onBack={() => {}} onRegistration={() => {}} onRestart={() => {}} />)
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('button', { name: 'Continue' }))
+  await user.type(screen.getByLabelText('Given name(s)'), 'Alex')
+  await user.type(screen.getByLabelText('First last name'), 'Sample')
+  await user.type(screen.getByLabelText('Password'), 'local test password')
+  await user.click(screen.getByRole('button', { name: 'Complete setup' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('could not determine whether setup completed')
+  expect(screen.queryByRole('button', { name: 'Complete setup' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Request a setup email' })).toBeDefined()
+  expect(fetchMock.mock.calls.filter(([path]) => path === '/initial-password-setup/complete')).toHaveLength(1)
 })
 
 test('a replaced setup cookie stops the earlier tab before continuing', async () => {

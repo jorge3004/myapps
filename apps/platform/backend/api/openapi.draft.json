@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Registration, verification, and initial-setup recovery have local-only synthetic-data implementations with simulated links. No endpoint is ready for real users. Password setup, sign-in, and email correction are not implemented.",
+    "description": "Exploratory contract only. Registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. No endpoint is ready for real users. Real password setup, sign-in, and email correction are not implemented.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -263,6 +263,39 @@
           "400": { "description": "Malformed request." },
           "403": { "description": "Setup permission unavailable, or missing or unexpected Origin; no address is returned." },
           "503": { "description": "The local operation failed." }
+        }
+      }
+    },
+    "/initial-password-setup/complete": {
+      "post": {
+        "operationId": "completeLocalInitialSetup",
+        "tags": ["Registration"],
+        "parameters": [{ "$ref": "#/components/parameters/LocalFrontendOrigin" }],
+        "summary": "Simulate initial setup with fictional fixtures",
+        "description": "Local synthetic-data implementation only. Accepts only the documented fictional values. Checks the limited cookie and marker, then consumes all local setup permissions and links. Does not store a password, check a real compromised-password list, or create a session. Production behavior is not implemented.",
+        "security": [{ "LocalSetupCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false,
+            "required": ["marker", "givenNames", "firstLastName", "secondLastName", "password"],
+            "properties": {
+              "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+              "givenNames": { "type": "string", "enum": ["Alex"] },
+              "firstLastName": { "type": "string", "enum": ["Sample"] },
+              "secondLastName": { "type": "string", "enum": ["", "Example"] },
+              "password": { "type": "string", "enum": ["local test password"], "writeOnly": true, "description": "Fictional test value only; never send a real password." }
+            }
+          } } }
+        },
+        "responses": {
+          "204": {
+            "description": "Local setup simulated and permission cookie cleared; no session is created.",
+            "headers": { "Set-Cookie": { "description": "Clears the local setup cookie.", "schema": { "type": "string" } } }
+          },
+          "400": { "description": "Malformed request or values outside the local fixtures." },
+          "403": { "description": "Setup permission unavailable, or missing or unexpected Origin." },
+          "503": { "description": "The result is unavailable or unknown; do not automatically retry." }
         }
       }
     }

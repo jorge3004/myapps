@@ -118,9 +118,10 @@ Each requirement is a draft and must be reviewed against existing behavior, safe
 - **PR-16:** The proposed pilot charges a small agreed amount for successful prints, initially paid in cash. Price is agreed before printing; record model, price, outcome, and payment status manually if necessary.
 - **PR-17:** Record failed prints but do not charge for them under the proposed policy. Define success, cancellations, and disputed outcomes before charging. Bank transfers and prepaid credit are possible later options, not required pilot features.
 
-### Language
+### Language and appearance
 
 - **PR-18:** The JIR3D interface must support English and Spanish using the shared language selection and account preference in PL-11 of the [platform PRD](../platform/03-pilot-prd.md). Define which operator-entered or third-party model content can be translated; source content must not be assumed to be available in both languages.
+- **PR-37:** For the pilot, the JIR3D interface supports light and dark themes and device-based and manual selection as specified in PL-59 of the [platform PRD](../platform/03-pilot-prd.md).
 
 ## 4. Draft acceptance examples
 

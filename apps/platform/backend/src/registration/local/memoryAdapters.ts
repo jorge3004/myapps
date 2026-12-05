@@ -1,10 +1,11 @@
-import type { PendingRegistration, RegistrationStore, VerificationDelivery } from '../registrationService.js'
+import type { LocalSetupProfile, PendingRegistration, RegistrationStore, VerificationDelivery } from '../registrationService.js'
 
 const LINK_LIFETIME = 24 * 60 * 60 * 1000
 const PERMISSION_LIFETIME = 15 * 60 * 1000
 
 interface Account extends PendingRegistration {
   verified: boolean
+  profile?: LocalSetupProfile
   verificationLinks: Map<string, number>
   setupLinks: Map<string, number>
   permissions: Map<string, { issuedAt: number; marker: string }>
@@ -44,7 +45,7 @@ export class MemoryRegistrationStore implements RegistrationStore {
 
   async issueSetupLink(emailKey: string, now: number, linkHash: string): Promise<{ id: string; email: string } | undefined> {
     const account = this.accounts.get(emailKey)
-    if (!account || !account.verified) return undefined
+    if (!account || !account.verified || account.profile) return undefined
     this.assertUniqueLink(linkHash)
     const links = this.liveLinks(account.setupLinks, now)
     links.set(linkHash, now)
@@ -58,7 +59,7 @@ export class MemoryRegistrationStore implements RegistrationStore {
       const issuedAt = links.get(linkHash)
       if (issuedAt === undefined) continue
       if (now < issuedAt || now - issuedAt >= LINK_LIFETIME ||
-          (kind === 'verification' ? account.verified : !account.verified)) return false
+          account.profile || (kind === 'verification' ? account.verified : !account.verified)) return false
       for (const candidate of this.accounts.values()) {
         if (candidate.permissions.has(permissionHash)) throw new Error('Permission collision')
       }
@@ -78,10 +79,26 @@ export class MemoryRegistrationStore implements RegistrationStore {
   async checkPermission(permissionHash: string, marker: string, now: number): Promise<string | undefined> {
     for (const account of this.accounts.values()) {
       const permission = account.permissions.get(permissionHash)
-      if (permission && account.verified && permission.marker === marker &&
+      if (permission && account.verified && !account.profile && permission.marker === marker &&
           now >= permission.issuedAt && now - permission.issuedAt < PERMISSION_LIFETIME) return account.email
     }
     return undefined
+  }
+
+  async completeSetup(permissionHash: string, marker: string, profile: LocalSetupProfile, now: number): Promise<boolean> {
+    for (const [emailKey, account] of this.accounts) {
+      const permission = account.permissions.get(permissionHash)
+      if (!permission || !account.verified || account.profile || permission.marker !== marker ||
+          now < permission.issuedAt || now - permission.issuedAt >= PERMISSION_LIFETIME) continue
+      this.accounts.set(emailKey, {
+        ...account,
+        profile: { ...profile },
+        setupLinks: new Map(),
+        permissions: new Map(),
+      })
+      return true
+    }
+    return false
   }
 
   async recordDelivery(id: string, outcome: 'accepted' | 'failed'): Promise<void> {
