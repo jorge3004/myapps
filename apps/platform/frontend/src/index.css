@@ -155,6 +155,19 @@ button:focus-visible {
   line-height: 21px;
 }
 
+.local-test-banner,
+.local-test-tools {
+  width: min(100% - 32px, 480px);
+}
+
+.local-test-banner {
+  margin: 16px auto 0;
+}
+
+.local-test-tools {
+  margin: 0 auto 32px;
+}
+
 .sign-in-form,
 .field {
   display: flex;

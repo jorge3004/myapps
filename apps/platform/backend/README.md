@@ -58,13 +58,15 @@ Open `http://127.0.0.1:4177/` and choose **Try local registration**. Submit only
 
 For Insomnia, use `POST http://127.0.0.1:4176/registrations`, `Content-Type: application/json`, and a body such as `{"email":"user@example.test"}`. A valid local request returns `202` with a neutral message. Invalid or non-synthetic input returns `400`; local operation failures return `503`. The OpenAPI draft includes other operations that are not implemented.
 
+The pending screen can request another verification message using `POST /email-verification/resend` with the same JSON email body. The response is neutral for known, unknown, and throttled addresses; it does not confirm that a message was created. The local service waits at least 60 seconds after the initial attempt and between resend attempts, including attempts made too early. The frontend applies a uniform 60-second wait; another request or device can still affect the server's limit. The inbox records placeholders only, so neither the initial request nor resend sends an email or creates a usable link.
+
 The API binds to loopback, requires explicit local memory configuration, rejects production mode and unexpected host/origin requests, and protects its tester inbox with a fresh per-run code. Do not share the code, forward the ports, or use real data. These safeguards do not protect against malicious software or other users with access to the same machine or terminal. Stop both processes with Ctrl+C; stopping the API clears its registrations and inbox. This is not the separately pending persistent test-account reset.
 
 No production privacy, timing, transaction, distributed concurrency, persistence, real delivery, or abuse-control guarantee follows from this local exercise. Real verification, the atomic initial-password handoff, existing-account handling, authentication, and environment isolation remain to be designed and verified before real users.
 
 ## Draft API contract
 
-The [OpenAPI draft](api/openapi.draft.json) explores independent registration, email-verification confirmation, and unauthenticated resend. Only registration has a local synthetic-data implementation; confirmation and resend are unimplemented. The production address is a non-routable placeholder, and unverified-email correction is not yet specified; this is not a complete account API.
+The [OpenAPI draft](api/openapi.draft.json) explores independent registration, email-verification confirmation, and unauthenticated resend. Registration and resend have local synthetic-data implementations; confirmation is unimplemented. The production address is a non-routable placeholder, and unverified-email correction is not yet specified; this is not a complete account API.
 
 The starting design is separate sign-in after independent registration, not an automatic session. Verification does not sign a person in. Before email ownership or account access is safely established, registration and resend use neutral responses that do not reveal account existence or claim an email was sent; the server must enforce the 60-second verification resend limit. Show account-specific delivery status only where safe and record failures for safe retry and operational handling. The pending screen, token handling, abuse prevention, timing defenses, cookies/CSRF, and delivery failure details remain open.
 

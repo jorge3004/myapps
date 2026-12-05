@@ -4,12 +4,12 @@ import { get } from 'node:http'
 import test, { type TestContext } from 'node:test'
 import { RegistrationService, type RegistrationStore } from './registrationService.js'
 import { MemoryRegistrationStore, SimulatedVerificationInbox } from './local/memoryAdapters.js'
-import { createLocalRegistrationServer, LOCAL_FRONTEND_ORIGIN, NEUTRAL_MESSAGE } from './local/server.js'
+import { createLocalRegistrationServer, LOCAL_FRONTEND_ORIGIN, NEUTRAL_MESSAGE, RESEND_MESSAGE } from './local/server.js'
 
 const config = { LOCAL_REGISTRATION: 'enabled', REGISTRATION_STORAGE: 'memory', NODE_ENV: 'test' }
 
-async function fixture(t: TestContext) {
-  const { server, code } = createLocalRegistrationServer(config)
+async function fixture(t: TestContext, now?: () => number) {
+  const { server, code } = createLocalRegistrationServer(config, now)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise<void>((resolve, reject) => {
@@ -19,8 +19,8 @@ async function fixture(t: TestContext) {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Missing local server address')
   const base = `http://127.0.0.1:${address.port}`
-  async function register(email: string, extra: object = {}) {
-    const response = await fetch(`${base}/registrations`, {
+  async function submit(path: string, email: string, extra: object = {}) {
+    const response = await fetch(`${base}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: LOCAL_FRONTEND_ORIGIN },
       body: JSON.stringify({ email, ...extra }),
@@ -30,7 +30,11 @@ async function fixture(t: TestContext) {
   async function inbox(codeValue: string) {
     return fetch(`${base}/local/inbox`, { headers: { 'X-Local-Inbox-Code': codeValue } })
   }
-  return { base, code, register, inbox }
+  return {
+    base, code, inbox,
+    register: (email: string, extra?: object) => submit('/registrations', email, extra),
+    resend: (email: string, extra?: object) => submit('/email-verification/resend', email, extra),
+  }
 }
 
 test('requires explicit safe configuration and disallows production', () => {
@@ -54,13 +58,44 @@ test('new and duplicate registration responses are identical and do not send twi
 })
 
 test('rejects invalid addresses and unexpected fields without sending', async (t) => {
-  const { register, inbox, code } = await fixture(t)
+  const { register, resend, inbox, code } = await fixture(t)
   assert.equal((await register('person@example.com')).status, 400)
   assert.equal((await register('bad address')).status, 400)
   assert.equal((await register('bad..address@example.test')).status, 400)
   assert.equal((await register(`${'a'.repeat(65)}@example.test`)).status, 400)
   assert.equal((await register('user@example.test', { password: 'synthetic-only' })).status, 400)
+  assert.equal((await resend('person@example.com')).status, 400)
+  assert.equal((await resend('user@example.test', { extra: true })).status, 400)
   assert.deepEqual(await (await inbox(code)).json(), { messages: [] })
+})
+
+test('resend is neutral and enforces a 60-second wait between attempts', async (t) => {
+  let time = 1_000
+  const { register, resend, inbox, code } = await fixture(t, () => time)
+  await register('User@example.test')
+  const expected = { status: 202, body: { message: RESEND_MESSAGE } }
+  assert.deepEqual(await resend('unknown@example.test'), expected)
+  time += 59_999
+  assert.deepEqual(await resend('user@EXAMPLE.TEST'), expected)
+  time += 59_999
+  assert.deepEqual(await resend('user@example.test'), expected)
+  time += 60_000
+  const responses = await Promise.all([resend('USER@example.test'), resend('user@example.test')])
+  assert.deepEqual(responses, [expected, expected])
+  const result = await (await inbox(code)).json() as { messages: { email: string; type: string }[] }
+  assert.deepEqual(result.messages, [
+    { email: 'User@example.test', type: 'verification-placeholder' },
+    { email: 'User@example.test', type: 'verification-placeholder' },
+  ])
+})
+
+test('a backward clock fails equally for known and unknown addresses', async (t) => {
+  let time = 1_000
+  const { register, resend } = await fixture(t, () => time)
+  await register('user@example.test')
+  time--
+  assert.deepEqual(await resend('user@example.test'), await resend('unknown@example.test'))
+  assert.equal((await resend('user@example.test')).status, 503)
 })
 
 test('protects the inbox and rejects cross-origin and invalid-host requests', async (t) => {
@@ -99,15 +134,23 @@ test('delivery failures are recorded and reported while storage failures propaga
   let reported = false
   const store: RegistrationStore = {
     async insertPendingIfAbsent() { return true },
+    async claimResend() { return { id: 'test-id', email: 'user@example.test' } },
     async recordDelivery(_id, outcome) { outcomes.push(outcome) },
   }
   const service = new RegistrationService(store, { async send() { throw new Error('Unavailable') } }, () => { reported = true })
   await service.register('user@example.test')
   assert.deepEqual(outcomes, ['failed'])
   assert.equal(reported, true)
+  reported = false
+  await service.resend('user@example.test')
+  assert.deepEqual(outcomes, ['failed', 'failed'])
+  assert.equal(reported, true)
   const failingStore: RegistrationStore = {
     async insertPendingIfAbsent() { throw new Error('Storage unavailable') },
+    async claimResend() { throw new Error('Storage unavailable') },
     async recordDelivery() { throw new Error('Unexpected call') },
   }
-  await assert.rejects(new RegistrationService(failingStore, new SimulatedVerificationInbox(), () => {}).register('user@example.test'), /Storage unavailable/)
+  const failingService = new RegistrationService(failingStore, new SimulatedVerificationInbox(), () => {})
+  await assert.rejects(failingService.register('user@example.test'), /Storage unavailable/)
+  await assert.rejects(failingService.resend('user@example.test'), /Storage unavailable/)
 })

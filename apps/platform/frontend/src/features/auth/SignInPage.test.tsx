@@ -2,6 +2,8 @@
 import { afterEach, expect, test } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import type { Language } from './messages'
 import { SignInPage } from './SignInPage'
 
 afterEach(cleanup)
@@ -33,4 +35,17 @@ test('does not accept credentials or offer authentication before services exist'
   expect(screen.getByRole('button', { name: 'Sign in' })).toHaveProperty('disabled', true)
   expect(screen.getByRole('button', { name: 'Forgot password?' })).toHaveProperty('disabled', true)
   expect(screen.getByText('Sign-in and password recovery are not available yet.')).toBeDefined()
+})
+
+test('uses the app-provided language so it persists with registration', async () => {
+  function SignInHarness() {
+    const [language, setLanguage] = useState<Language>('en')
+    return <SignInPage language={language} onLanguageChange={setLanguage} />
+  }
+
+  const user = userEvent.setup()
+  render(<SignInHarness />)
+  await user.click(screen.getByRole('button', { name: 'Español' }))
+  expect(screen.getByRole('heading', { name: 'Inicia sesión en Rivera Ideas' })).toBeDefined()
+  expect(screen.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed')).toBe('true')
 })

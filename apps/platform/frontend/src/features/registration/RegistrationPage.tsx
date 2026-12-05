@@ -4,62 +4,69 @@ import type { Language } from '../auth/messages'
 
 const copy = {
   en: {
-    banner: 'Local test only. Use synthetic example.test addresses; do not enter real information.',
     title: 'Try account registration', intro: 'Enter a synthetic address to try the first step.',
     email: 'Synthetic email address', submit: 'Continue', sending: 'Submitting...',
     pending: 'Check for verification instructions',
     neutral: 'If this address is eligible, we may send verification instructions.',
+    resend: 'Request another email', resending: 'Requesting...',
+    resendWait: 'Wait at least 60 seconds between requests. A request does not guarantee that an email will be sent.',
+    resendNeutral: 'If an account with this email needs verification, we may send a link. Check your inbox and spam folder.',
+    resendFailed: 'The request is unavailable. Try again later.',
     unavailable: 'This is a local test. Verification confirmation, passwords, sign-in, and recovery are not available yet.',
     different: 'Try a different address', differentHelp: 'A different address starts a separate attempt; it does not change or delete the earlier one.',
     signIn: 'Return to sign-in', invalid: 'Enter a valid synthetic address ending in @example.test.',
     failed: 'Registration is unavailable. Check that the local API is running and try again.',
-    tester: 'Tester-only simulated inbox', testerHelp: 'Enter the temporary inbox code shown in the API terminal. Messages are placeholders; no links or emails are sent.',
-    code: 'Temporary inbox code', openInbox: 'View simulated messages', loading: 'Loading...',
-    inboxFailure: 'Cannot open the simulated inbox. Check the code and local API.',
-    empty: 'No simulated messages.', placeholder: 'Verification placeholder for',
   },
   es: {
-    banner: 'Solo prueba local. Usa direcciones sintéticas example.test; no ingreses información real.',
     title: 'Probar registro de cuenta', intro: 'Ingresa una dirección sintética para probar el primer paso.',
     email: 'Correo electrónico sintético', submit: 'Continuar', sending: 'Enviando...',
     pending: 'Busca instrucciones de verificación',
     neutral: 'Si esta dirección cumple los requisitos, podríamos enviar instrucciones de verificación.',
+    resend: 'Solicitar otro correo', resending: 'Solicitando...',
+    resendWait: 'Espera al menos 60 segundos entre solicitudes. Una solicitud no garantiza el envío de un correo.',
+    resendNeutral: 'Si una cuenta con este correo necesita verificación, podríamos enviar un enlace. Revisa tu bandeja de entrada y spam.',
+    resendFailed: 'La solicitud no está disponible. Inténtalo más tarde.',
     unavailable: 'Esta es una prueba local. La confirmación, las contraseñas, el inicio de sesión y la recuperación aún no están disponibles.',
     different: 'Probar otra dirección', differentHelp: 'Una dirección diferente inicia otro intento; no cambia ni borra el anterior.',
     signIn: 'Volver al inicio de sesión', invalid: 'Ingresa una dirección sintética válida que termine en @example.test.',
     failed: 'El registro no está disponible. Verifica que la API local esté activa e inténtalo de nuevo.',
-    tester: 'Buzón simulado para pruebas', testerHelp: 'Ingresa el código temporal del buzón que aparece en la terminal de la API. Los mensajes son ejemplos; no se envían enlaces ni correos.',
-    code: 'Código temporal del buzón', openInbox: 'Ver mensajes simulados', loading: 'Cargando...',
-    inboxFailure: 'No se puede abrir el buzón simulado. Verifica el código y la API local.',
-    empty: 'No hay mensajes simulados.', placeholder: 'Ejemplo de verificación para',
   },
 } as const
 
-interface Notice {
-  email: string
-  type: 'verification-placeholder'
-}
-
-function isNotice(value: unknown): value is Notice {
-  return !!value && typeof value === 'object' && 'email' in value && typeof value.email === 'string' &&
-    'type' in value && value.type === 'verification-placeholder'
-}
-
-export function RegistrationPage({ onBack }: { onBack: () => void }) {
-  const [language, setLanguage] = useState<Language>('en')
+export function RegistrationPage({ onBack, language, onLanguageChange }: {
+  onBack: () => void
+  language: Language
+  onLanguageChange: (language: Language) => void
+}) {
   const [email, setEmail] = useState('user@example.test')
   const [pending, setPending] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<'' | 'invalid' | 'failed'>('')
-  const [inboxCode, setInboxCode] = useState('')
-  const [inboxLoading, setInboxLoading] = useState(false)
-  const [inboxFailed, setInboxFailed] = useState(false)
-  const [notices, setNotices] = useState<Notice[] | null>(null)
+  const [resendReady, setResendReady] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendResult, setResendResult] = useState<'' | 'success' | 'failed'>('')
   const heading = useRef<HTMLHeadingElement>(null)
   const t = copy[language]
 
   useEffect(() => { document.documentElement.lang = language }, [language])
   useEffect(() => { heading.current?.focus() }, [pending])
+  useEffect(() => {
+    if (!pending || resendReady) return
+    const timer = window.setTimeout(() => setResendReady(true), 60_000)
+    return () => window.clearTimeout(timer)
+  }, [pending, resendReady])
+
+  async function submitEmail(path: string) {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    })
+    if (response.status !== 202) throw new Error('Request unavailable')
+    const body: unknown = await response.json()
+    if (!body || typeof body !== 'object' || !('message' in body) || typeof body.message !== 'string' ||
+        Object.keys(body).some((key) => key !== 'message')) throw new Error('Invalid response')
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -71,15 +78,9 @@ export function RegistrationPage({ onBack }: { onBack: () => void }) {
     }
     setSubmitting(true)
     try {
-      const response = await fetch('/registrations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      })
-      if (response.status !== 202) throw new Error('Registration unavailable')
-      const body: unknown = await response.json()
-      if (!body || typeof body !== 'object' || !('message' in body) || typeof body.message !== 'string' ||
-          Object.keys(body).some((key) => key !== 'message')) throw new Error('Invalid registration response')
+      await submitEmail('/registrations')
+      setResendReady(false)
+      setResendResult('')
       setPending(true)
     } catch {
       setError('failed')
@@ -88,31 +89,26 @@ export function RegistrationPage({ onBack }: { onBack: () => void }) {
     }
   }
 
-  async function showInbox() {
-    if (inboxLoading) return
-    setInboxLoading(true)
-    setInboxFailed(false)
+  async function resend() {
+    if (!resendReady || resending) return
+    setResendReady(false)
+    setResending(true)
+    setResendResult('')
     try {
-      const response = await fetch('/local/inbox', { headers: { 'X-Local-Inbox-Code': inboxCode } })
-      if (!response.ok) throw new Error('Inbox unavailable')
-      const body: unknown = await response.json()
-      if (!body || typeof body !== 'object' || !('messages' in body) || !Array.isArray(body.messages) ||
-          !body.messages.every(isNotice)) throw new Error('Invalid inbox response')
-      setNotices(body.messages)
+      await submitEmail('/email-verification/resend')
+      setResendResult('success')
     } catch {
-      setNotices(null)
-      setInboxFailed(true)
+      setResendResult('failed')
     } finally {
-      setInboxLoading(false)
+      setResending(false)
     }
   }
 
   return (
     <div className="portal">
-      <PortalHeader language={language} onLanguageChange={setLanguage} />
+      <PortalHeader language={language} onLanguageChange={onLanguageChange} />
       <main className="portal-main">
         <article className="sign-in-card">
-          <p className="availability-notice">{t.banner}</p>
           <div className="sign-in-card__heading">
             <h1 ref={heading} tabIndex={-1}>{pending ? t.pending : t.title}</h1>
             <p>{pending ? t.neutral : t.intro}</p>
@@ -120,8 +116,14 @@ export function RegistrationPage({ onBack }: { onBack: () => void }) {
           {pending ? (
             <>
               <p>{t.unavailable}</p>
+              <p>{t.resendWait}</p>
+              <button className="registration-link" type="button" disabled={!resendReady || resending} onClick={() => { void resend() }}>
+                {resending ? t.resending : t.resend}
+              </button>
+              {resendResult === 'success' && <p role="status">{t.resendNeutral}</p>}
+              {resendResult === 'failed' && <p className="registration-error" role="alert">{t.resendFailed}</p>}
               <p>{t.differentHelp}</p>
-              <button className="registration-link" type="button" onClick={() => { setPending(false); setError('') }}>{t.different}</button>
+              <button className="registration-link" type="button" disabled={resending} onClick={() => { setPending(false); setError('') }}>{t.different}</button>
             </>
           ) : (
             <form className="sign-in-form" onSubmit={(event) => { void submit(event) }} noValidate>
@@ -136,15 +138,6 @@ export function RegistrationPage({ onBack }: { onBack: () => void }) {
             </form>
           )}
           <button className="registration-link" type="button" onClick={onBack}>{t.signIn}</button>
-          <details className="tester-inbox">
-            <summary>{t.tester}</summary>
-            <p>{t.testerHelp}</p>
-            <label htmlFor="inbox-code">{t.code}</label>
-            <input id="inbox-code" type="text" autoComplete="off" value={inboxCode} onChange={(event) => setInboxCode(event.target.value)} />
-            <button type="button" className="registration-link" disabled={inboxLoading} onClick={() => { void showInbox() }}>{inboxLoading ? t.loading : t.openInbox}</button>
-            {inboxFailed && <p className="registration-error" role="alert">{t.inboxFailure}</p>}
-            {notices && (notices.length === 0 ? <p>{t.empty}</p> : <ul>{notices.map((notice, index) => <li key={`${notice.email}-${index}`}>{t.placeholder} {notice.email}</li>)}</ul>)}
-          </details>
         </article>
       </main>
     </div>

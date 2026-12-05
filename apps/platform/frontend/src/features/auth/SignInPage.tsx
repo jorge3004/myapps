@@ -3,8 +3,18 @@ import { ArrowRight, Eye, LockKeyhole, Mail } from 'lucide-react'
 import { messages, type Language } from './messages'
 import { PortalHeader } from './PortalHeader'
 
-export function SignInPage({ onStartRegistration }: { onStartRegistration?: () => void } = {}) {
-  const [language, setLanguage] = useState<Language>('en')
+export function SignInPage({
+  onStartRegistration,
+  language: controlledLanguage,
+  onLanguageChange,
+}: {
+  onStartRegistration?: () => void
+  language?: Language
+  onLanguageChange?: (language: Language) => void
+} = {}) {
+  const [internalLanguage, setInternalLanguage] = useState<Language>('en')
+  const language = controlledLanguage ?? internalLanguage
+  const setLanguage = onLanguageChange ?? setInternalLanguage
   const copy = messages[language]
 
   useEffect(() => {

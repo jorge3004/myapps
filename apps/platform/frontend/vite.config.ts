@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     proxy: process.env.LOCAL_REGISTRATION_DEV === 'enabled' ? {
       '/registrations': { target: 'http://127.0.0.1:4176', changeOrigin: true },
+      '/email-verification/resend': { target: 'http://127.0.0.1:4176', changeOrigin: true },
       '/local/inbox': { target: 'http://127.0.0.1:4176', changeOrigin: true },
     } : undefined,
   },

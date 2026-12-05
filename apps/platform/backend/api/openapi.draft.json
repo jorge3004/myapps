@@ -3,7 +3,10 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Registration has a local-only synthetic-data implementation; confirmation and resend are not implemented. No endpoint is ready for real users. Email correction is not yet specified."
+    "description": "Exploratory contract only. Registration and resend have local-only synthetic-data implementations that produce placeholders, not links. Confirmation is not implemented. No endpoint is ready for real users. Email correction is not yet specified.",
+    "contact": {
+      "name": "Rivera Ideas"
+    }
   },
   "servers": [
     {
@@ -12,13 +15,24 @@
     },
     {
       "url": "http://127.0.0.1:4176",
-      "description": "Explicitly started local-only registration API; other draft operations are not implemented. Synthetic data only."
+      "description": "Explicitly started local-only registration and resend API; confirmation is not implemented. Synthetic data only."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Registration",
+      "description": "Independent registration."
+    },
+    {
+      "name": "Email verification",
+      "description": "Email verification operations."
     }
   ],
   "paths": {
     "/registrations": {
       "post": {
         "operationId": "requestIndependentRegistration",
+        "tags": ["Registration"],
         "summary": "Start independent registration",
         "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. Accept an email address only; required name information and initial password are planned after email confirmation. The local service returns the same neutral response for new and duplicate addresses and simulated delivery failures; its inbox contains placeholders, not usable verification links. Production account privacy, duplicate handling, delivery failure, abuse controls, timing defenses, and atomic persistence require further design and testing.",
         "security": [],
@@ -73,8 +87,9 @@
     "/email-verification/resend": {
       "post": {
         "operationId": "requestEmailVerificationResend",
+        "tags": ["Email verification"],
         "summary": "Request another email-verification link",
-        "description": "Proposed unauthenticated operation. For any syntactically valid email, return the same neutral response regardless of account existence, verification status, delivery outcome, or account-specific throttling. The server must reject resend attempts less than 60 seconds after the initial send attempt or a prior resend without disclosing account state. An unsigned client may show the same 60-second wait for every submitted address; it must not promise a later send. A resend does not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
+        "description": "Implemented only in an explicitly enabled local synthetic-data service, not for production. The local service returns the same neutral response for eligible, unknown, and throttled addresses and simulated delivery failures. It enforces 60 seconds after the initial attempt and between resend attempts, including throttled attempts, and creates only simulated inbox placeholders, not verification links. Production responses must remain neutral regardless of account existence, verification status, delivery outcome, or account-specific throttling. A resend must not invalidate earlier unused, unexpired links. Additional per-address, network, and global abuse protections, timing defenses, and failure handling remain to be designed and tested.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -116,10 +131,10 @@
             }
           },
           "400": {
-            "description": "Malformed request or invalid email format; this response does not depend on account state."
+            "description": "Malformed request or invalid email format; this response does not depend on account state. The local-only implementation also rejects non-synthetic addresses."
           },
           "503": {
-            "description": "The service is generally unavailable; this response must not depend on the submitted address or reveal delivery status."
+            "description": "The local operation failed. A production error contract must not reveal account existence or delivery status and remains to be designed and verified."
           }
         }
       }
@@ -127,6 +142,7 @@
     "/email-verification/confirm": {
       "post": {
         "operationId": "confirmEmailVerification",
+        "tags": ["Email verification"],
         "summary": "Confirm an email-verification link",
         "description": "Proposed operation: the person explicitly confirms a link. Opening a link alone must not invoke this operation. A valid link is single-use, expires 24 hours after issuance, and successful verification invalidates other links for that address. The link does not create a sign-in session or grant application access. The verification token is submitted in the request body and must not be logged. New independent registrants choose a password after confirmation using a 15-minute initial-password-only permission. This draft does not specify the secure handoff to password setup; do not implement it until that handoff, interruption recovery, and existing unverified-account handling are designed.",
         "security": [],
