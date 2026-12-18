@@ -1,0 +1,34 @@
+type: spec.insomnia.rest/5.0
+schema_version: "5.1"
+name: Thingiverse search - manual experiment
+meta:
+  id: wrk_893d6dc194ed41e2bf0cd259a5f2e12f
+  description: Read-only requests; set thingiverse_token in a private local environment.
+collection:
+  - name: Search models - production
+    meta:
+      id: req_f8ba3da352944729af7521802f45f730
+      description: Read-only Thingiverse production search.
+    method: GET
+    url: "https://api.thingiverse.com/search/{{ _.thingiverse_search_term }}/?type=things&per_page=5"
+    authentication:
+      type: bearer
+      token: "{{ _.thingiverse_token }}"
+      prefix: ""
+  - name: Search models - staging
+    meta:
+      id: req_64422a9da050481c9c681e3050a12eb0
+      description: Read-only staging search; token compatibility and available data are unverified.
+    method: GET
+    url: "https://api-staging.thingiverse.com/search/{{ _.thingiverse_search_term }}/?type=things&per_page=5"
+    authentication:
+      type: bearer
+      token: "{{ _.thingiverse_token }}"
+      prefix: ""
+environments:
+  name: Base Environment
+  meta:
+    id: env_9328300e87b442e3b089965c7bbfd1a0
+    isPrivate: false
+  data:
+    thingiverse_search_term: bracket

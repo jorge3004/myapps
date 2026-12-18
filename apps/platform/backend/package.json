@@ -14,7 +14,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "validate:api": "node scripts/validate-openapi.mjs",
-    "test": "npm run build && npm run validate:api && node --test dist/local/identity.test.js dist/local/emailVerification.test.js dist/local/initialPasswordSetup.test.js dist/walkthrough/server.test.js dist/registration/registration.test.js",
+    "test": "npm run build && npm run validate:api && node --test dist/database/migrations.test.js dist/identity/administratorSetup.test.js dist/identity/mysqlAdministratorSetup.test.js dist/identity/local/server.test.js dist/local/identity.test.js dist/local/emailVerification.test.js dist/local/initialPasswordSetup.test.js dist/walkthrough/server.test.js dist/registration/registration.test.js",
+    "schema:check": "npm run build && node --env-file=.env.setup-mysql-test dist/database/migrate.js check",
+    "schema:migrate": "npm run build && node --env-file=.env.setup-mysql-test dist/database/migrate.js apply",
+    "test:mysql:setup": "npm run build && node --env-file=.env.setup-mysql-test --test dist/identity/mysqlAdministratorSetup.integration.test.js",
+    "administrator-setup:local": "npm run build && SETUP_ADMIN_WEB=enabled node --env-file=.env.setup-mysql-test dist/identity/local/start.js",
     "walkthrough": "npm run build && node dist/walkthrough/start.js",
     "registration:local": "npm run build && LOCAL_REGISTRATION=enabled REGISTRATION_STORAGE=memory node dist/registration/local/start.js"
   },
@@ -22,5 +26,8 @@
     "@apidevtools/swagger-parser": "^12.1.0",
     "@types/node": "^22.0.0",
     "typescript": "~7.0.2"
+  },
+  "dependencies": {
+    "mysql2": "^3.27.0"
   }
 }

@@ -1,8 +1,8 @@
 # Platform backend: local identity model
 
-This package contains local-only, in-memory models for testing session, application-access, and email-verification rules, plus a separate local registration API. It has no production authentication API, real users, stored passwords, real email delivery, MFA verification, or database. The separate registration API uses a local-only setup cookie. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
+This package contains local-only, in-memory models for testing session, application-access, and email-verification rules, plus a separate local registration API. It also contains initial-administrator policy/MySQL persistence and a separately guarded owner-code web entry/status checkpoint. SQL migrations are applied and checked on an isolated test database. It has no production authentication API, real users, real email delivery, or MFA verification. The separate registration API uses a local-only setup cookie. Session creation accepts a simulated authentication level; it must never be treated as proof of authentication or used with real users.
 
-The model is not a production storage adapter or an authorization interface. In particular, its fixture methods and account-wide revocation have no actor authorization or audit. Real bootstrap, authentication, session transport, transactions, error handling, and integration are still to be designed and verified.
+The local model is not a production storage adapter or an authorization interface. In particular, its fixture methods and account-wide revocation have no actor authorization or audit. Its tests do not establish production authentication, session transport or transactional guarantees; the separate administrator foundation below remains an isolated SQL-backed test checkpoint, not complete authentication.
 
 The [JIR3D local access example](../../jir3d/backend/README.md) exercises the platform's application checks in process with synthetic sessions. It does not expose a server or implement a production authorization handoff.
 
@@ -15,6 +15,137 @@ npm run test --workspace @myapps/platform-backend
 ```
 
 In-memory tests cannot verify MySQL concurrency, persistence, browser behavior, or live printer access.
+
+## Initial administrator foundation
+
+The [setup policy](src/identity/administratorSetup.ts) is production-intended domain logic, not another browser walkthrough or an exposed authentication service. It plans changes from trusted server snapshots; it does not persist them, authorize the terminal operator, verify a password/TOTP code, generate ordinary recovery codes, or create a session.
+
+- The approved entry uses a privately provisioned, one-time owner code in the web app. Its SHA-256 verifier is bound to the designated account with a 30-minute deadline calculated after acquiring locks. Exchange atomically consumes it and rotates to a distinct random 256-bit cookie capability without extending that deadline. Reauthorization is private backend provisioning, not a public/email-only reset; it preserves validated progress and supersedes previous proof only when committed. A low-level trusted-terminal adapter method remains for internal tests, not as the required user flow.
+- Inspection verifies proof, account binding, account eligibility and exact expiry before returning the next missing step. It does not extend authority, overwrite credentials or repeat completed steps.
+- Recovery-code acknowledgment requires verified account/password/authenticator prerequisites and the active code's current generation. A stale generation cannot acknowledge a replacement.
+- Completion requires all current prerequisites and acknowledgment, grants the initial platform-administrator role in the proposed account state, clears authority and permanently closes bootstrap. It creates no session or application/printer grant; fresh password-and-authenticator sign-in remains required.
+- Every change includes an expected revision. The [MySQL adapter](src/identity/mysqlAdministratorSetup.ts) locks/re-reads current bootstrap, account, TOTP and recovery rows in that order, evaluates policy using time read after acquiring locks, compares the revision and commits changes plus a setup event together. It does not publish new authority proof before confirmed commit. Unknown commit outcomes discard the connection and throw `commit-unknown`, not success or automatic retry. Failed rollback throws `rollback-unknown`. Fault-injection tests cover these boundaries; they are not proof of actual MySQL behavior.
+
+The [OpenAPI draft](api/openapi.draft.json) includes the isolated-test `/administrator-setup/owner-code/exchange` and `/administrator-setup/status` operations. The acknowledgment/completion operations still have **no HTTP implementation** and retain a non-routable placeholder. Production deployment and Origin/CSRF protections for later mutations remain unimplemented. Existing local registration routes are unchanged and must not accept administrator setup authority.
+
+### Owner-code web entry: isolated SQL checkpoint
+
+This is the real persistent owner-code gate, using synthetic accounts in a disposable database, not completed authentication or a production service. Public HTTP cannot provision or renew owner codes. No administrator role, password, verified email, TOTP or recovery code is created by entering the owner code.
+
+1. Keep the existing private SQL configuration; do not overwrite it. Add `SETUP_ADMIN_OWNER_EMAIL` with an `example.test` address. The secret-free template documents this field. Real-user address formats and final production provisioning remain to be designed.
+2. Explicitly apply/check the registered migrations before starting. Migration 003 adds a verifier-only owner-code ledger and audit event kinds; applied migrations 001/002 are unchanged. Startup checks compatibility before listening and never runs DDL.
+3. Start the backend and frontend in separate terminals, as normal application startup, not as a separate owner-authorization command:
+
+   ```sh
+   npm run administrator-setup:local --workspace @myapps/platform-backend
+   npm run administrator-setup:local --workspace @myapps/platform-frontend
+   ```
+
+   The backend retains all isolated-test database/grant/transport checks. Verified TLS is the default; the already-approved disposable-test-only transport exception may be selected temporarily as described below. The private database configuration is not edited by startup.
+4. On first startup, the backend generates a cryptographically random code in its Git-ignored `.env.setup-owner-code` file, mode `0600`. Open it privately in the editor and copy only the 64-character value after `=` into `http://127.0.0.1:4181/administrator-setup`. Never paste it into chat, frontend configuration, URLs, logs or screenshots. Only the verifier is stored in SQL; the plaintext remains in that protected backend file. Existing shared-permission files, symlinks and malformed files are refused.
+
+The service binds to loopback `127.0.0.1:4182`, requires exact Host/Origin and JSON for exchange, rejects cross-site browser requests and bounds attempts to ten per minute per process. This development limit is not a production distributed abuse-control design. Successful exchange sends the distinct authority only in a `Secure`, `HttpOnly`, `SameSite=Strict`, host-only cookie. The React page performs a separate authenticated status check before claiming authorization; blocked Secure cookies fail explicitly without downgrade. The frontend is DEV-gated and absent from production bundles.
+
+Restarting with the same code does **not** reset its deadline or permit reuse after consumption. Keep ledger rows: deleting them would defeat replay protection. If the response/cookie is lost or authority expires, stop this test service, privately remove only the generated `.env.setup-owner-code` file in the editor, then restart to provision a new code and 30-minute window. Do not remove the database credentials file or SQL records. New provisioning revokes prior codes/cookies while preserving validated account steps. Completed bootstrap cannot be reopened by either provisioning or exchange. Established-administrator recovery remains separate.
+
+The service holds the named database operation lock until shutdown so migrations and integration fixtures cannot run against it concurrently. Stop it before running SQL tests; test cleanup is not an application reset. Production still requires secure transport, protected provisioning/rotation, complete enrollment/authentication, hardened deployment and end-to-end verification.
+
+### SQL foundation: applied on the isolated test database
+
+[001-identity-foundation.sql](schema/001-identity-foundation.sql) targets MySQL-compatible InnoDB, including the reported Percona Server 5.7.44-48. It defines separate shared accounts, encrypted-TOTP storage metadata, one current ordinary recovery-code row per account, and the initial-bootstrap row. [002-setup-events.sql](schema/002-setup-events.sql) adds non-secret, revision-bound records for authority issuance, saved-code acknowledgment and setup completion. The [migration command](#schema-migrations-and-version-tracking) applies them in order and records their versions; do not paste them into phpMyAdmin or execute them separately. Neither migration creates an administrator, establishes credentials or configures recovery.
+
+[003-owner-setup-codes.sql](schema/003-owner-setup-codes.sql) adds the durable verifier-only owner-code ledger and extends the audit event kinds. It does not rename tables or edit the applied foundation. Consumed/revoked codes remain tracked to prevent a restart or reused configuration from restoring authority.
+
+The current isolated database has all three migrations applied and seven expected InnoDB tables. The expanded SQL suite passed six scenarios (seven runner entries including the parent/cleanup), including first private account provisioning, exchange/audit rollback, competing exchanges, restart/expiry behavior and refusal to reopen completed bootstrap.
+
+**Naming/topology note (2026-12-17):** Keep the existing `platform_` table prefixes and applied migrations unchanged for now. Separate databases per application, potentially on the same MySQL server, remain a proposal for later review, not an approved architecture. The current platform-only schema does not decide where future JIR3D business tables belong. This open decision is distinct from the required test/production isolation. Any later renaming needs a coordinated forward migration and code updates, not edits to applied SQL or manual table renames.
+
+Before any database execution:
+
+1. Verify the selected database is an isolated, empty development/test database with no real data, using separate restricted credentials that cannot access production. Do not paste credentials or connection strings into chat or source code.
+2. Verify InnoDB, strict SQL mode, `utf8mb4`, `ROW_FORMAT=DYNAMIC` and support for the 1,280-byte unique email-lookup index. Check the actual server's page/index limits and configuration; version compatibility alone does not establish them. The file deliberately avoids MySQL 8-only features and unenforced MySQL 5.7 `CHECK` constraints.
+3. Review the schemas and intended target before using the guarded migration command below. MySQL DDL implicitly commits; a partial failure is not rolled back. The runner records unfinished work and refuses automatic replay; it does not hide table conflicts with `IF NOT EXISTS`, adopt manually created tables, drop tables, or repair history. Do not run it on an existing/production database or erase tables to retry.
+4. Confirm a supported, maintained database-server path with the hosting provider before production. Supporting 5.7-compatible syntax is not an assessment of the hosting service's security or maintenance.
+
+All time columns are UTC Unix milliseconds. The adapter must reject values outside JavaScript safe-integer range, validate SQL boolean values, and convert the domain authority's hexadecimal verifier to/from the 32-byte binary column. Generate email lookup bytes on the server from the consistently validated, case-normalized address without stripping dots or plus tags; accepted production address formats and normalization remain to be finalized.
+
+Build snapshots only from trusted persisted facts: validated required names for `profileComplete`, current verified email and established password hash, and cryptographically verified current TOTP enrollment. Read authority binding from `authority_account_id`, independently of the designated `account_id`. An active recovery code requires its current verifier and unconsumed state; acknowledgment belongs to the current generation. Rotation must clear the old acknowledgment and invalidate the old verifier atomically. Enforce `replacement_required` across sessions before normal administrator access; do not clear it merely by displaying a new code. Completion clears all authority columns but preserves `completed_at` even if that administrator later loses access.
+
+The SQL adapter expects a trusted, explicitly configured pool with InnoDB tables, foreign keys, safe BIGINT handling and secure transport; it does not select a database or silently fall back to memory. The CLI, integration-test owner connection and each acquired adapter connection use the shared [session initializer](src/database/mysqlSession.ts) to add `STRICT_ALL_TABLES` while preserving existing SQL modes. This changes only that connection's session, never the hosting server's global configuration. Initialization failures prevent use of the connection; the adapter discards it. Its owner-terminal method requires independently established owner authority and is not a public API. The setup event's actor kind describes context, not proof of operator identity. Never log raw driver errors or expose internal snapshots/secrets through a controller.
+
+Still required: additional live deadlock/connection-loss and end-to-end testing, secure-transport resolution, production deployment/backup/provisioning safeguards, verification/setup links, credentials/password checks, TOTP encryption and verification, ordinary recovery issuance/consumption/replacement, complete audit/notifications, sessions, and the remaining API/frontend integration. The emergency recovery design remains a separate pre-pilot requirement. Do not enable real-user setup or sign-in based on policy, schema creation or isolated SQL tests.
+
+### Schema migrations and version tracking
+
+The [numbered SQL files](schema/) are the canonical database-change history, alongside the separate [OpenAPI contract](api/openapi.draft.json). Keep both in Git with the application; there is no second manually maintained schema snapshot. Git history only becomes a remote backup after an authorized commit/push. It does not back up database contents: production still needs secure database backups and tested restoration.
+
+The [migration catalog and runner](src/database/migrations.ts) use `platform_schema_migrations` to record version, filename, SHA-256 checksum, start/completion times and `applying`/`applied` state. Checksums normalize CRLF to LF for cross-platform checkouts. **Never change an applied migration**, including its comments. Add the next numbered SQL file and register it in the catalog instead; unknown SQL files, changed checksums, gaps or newer database versions are rejected.
+
+The runner starts only on an empty database or a recognized tracked schema. It holds the same per-database advisory lock as the setup integration test, skips applied versions, records `applying` before each script and marks `applied` only after SQL completes and the expected InnoDB table inventory matches. MySQL DDL cannot be rolled back: a failed/interrupted script or uncertain completion requires inspection, not deleting a history row, marking it successful or blindly rerunning SQL. A schema created manually without this ledger is refused; automatic baselining, rollback and repair commands are deliberately absent.
+
+For now these commands are **test-database only**. They share the private configuration and connection/grant/TLS checks below. Schema writes additionally require `SETUP_MYSQL_MIGRATIONS=enabled` in that private file; disable this flag again after applying. Ordinary tests and React startup do not run migrations.
+
+From the repository root, after reviewing the SQL and configuring the isolated target:
+
+```sh
+npm run schema:migrate --workspace @myapps/platform-backend
+npm run schema:check --workspace @myapps/platform-backend
+```
+
+`schema:migrate` applies pending versions; running it again on a current schema does not replay SQL. `schema:check` is read-only and exits unsuccessfully for pending, mismatched, unfinished or untracked schemas. The reusable `assertCurrentSchema` check is required by the SQL integration test and the isolated owner-code service before it accepts requests. Future production startup must retain this gate without applying DDL automatically.
+
+These checks verify history/checksums and table names/engines, not a complete fingerprint of every column, index or out-of-band edit. Do not modify schema manually. Migration scripts are reviewed repository-owned SQL, not user input or mysql-client scripts using `DELIMITER`; they must preserve the connection's strict mode, foreign keys and autocommit. The current catalog declares added tables; destructive table changes need an explicit design rather than a workaround. When packaging the backend, include the `schema/` directory alongside `dist/`.
+
+Focused tests cover initial apply, pending-version upgrades, repeat/no-op execution, read-only checks, checksum/history/table mismatches, failed tracking, partial DDL, unconfirmed completion, lock contention and command/preflight guards. Live DDL and a separate schema check have passed for all three migrations. The isolated integration suite also passed its six setup scenarios, including owner-code exchange, known audit-write failure rollback and competing completion; this does not verify every migration failure or connection-loss outcome.
+
+### Temporary disposable-test transport exception
+
+Verified TLS is the default (`SETUP_MYSQL_TRANSPORT=verified-tls`), including certificate and hostname checks. Connection errors never trigger automatic fallback. Following explicit acceptance of interception risk, the test CLI and integration runner also support the exact opt-in `SETUP_MYSQL_TRANSPORT=plaintext-test-only`. It omits MySQL TLS entirely, emits a warning, and does not read/use a CA file. Traffic and server identity are not protected by TLS. This is not a production application setting: never use it with real data or production credentials.
+
+All existing test-mode, `_test` database-name, matching confirmation, restricted literal-database grants, foreign-key, autocommit, strict-session, inventory/history and advisory-lock checks remain in force. Unknown transport values fail before connecting. Prefer a temporary command override rather than persisting the exception in the private file:
+
+```sh
+SETUP_MYSQL_TRANSPORT=plaintext-test-only npm run schema:migrate --workspace @myapps/platform-backend
+SETUP_MYSQL_TRANSPORT=plaintext-test-only npm run schema:check --workspace @myapps/platform-backend
+```
+
+These are Linux-shell examples; verify the private hostname/port select the intended provider-confirmed test target first. The same opt-in is supported for `test:mysql:setup`, which separately writes/cleans synthetic fixtures. A fresh command without the override defaults to verified TLS unless the operator explicitly persisted the exception. Secure TLS or an authenticated SSH tunnel remains follow-up work; SSH has not been configured or verified by this increment.
+
+### Isolated MySQL integration checkpoint
+
+The explicit test command uses real SQL and **writes synthetic fixtures**, then removes only that run's fixture rows and restores its otherwise empty test bootstrap. It is not a user-account reset, migration runner or production command. Do not run an application against this disposable database while testing.
+
+**Initial live checkpoint:** Migrations 001 and 002 were applied to the selected isolated test database and a separate `schema:check` passed: two verified migrations and six expected InnoDB tables. This used the explicitly approved temporary plaintext-test exception, not verified TLS. A pre-existing empty table `t` was separately rechecked under a write lock and removed only after explicit user approval; no other existing objects were dropped. The migration runner itself still refuses automatic adoption/deletion. No application accounts or sessions were created. The private file was not edited; hostname, port and transport were temporary command overrides. The later owner-code checkpoint adds migration 003 as described above.
+
+The real SQL integration suite subsequently passed all five scenarios (six passing test-runner entries including the parent): rollback of failed authority issuance, required acknowledgment, stale generation rejection after rotation, rollback of completion plus role grant, and competing completion with exactly one success. Its fixtures use fictional credential metadata, not real authentication. A separate connection independently confirmed zero accounts/TOTP/recovery/setup-event rows, restored untouched bootstrap and intact migration history after cleanup. This test-only cleanup does not reopen a real completed bootstrap.
+
+Earlier verified-TLS attempts failed with `HANDSHAKE_SSL_ERROR` because the certificate chain could not be verified, including attempts with provider-confirmed hostnames. That secure-transport issue remains unresolved; obtain a trusted CA/full chain from the provider through an authenticated channel, or arrange a verified SSH tunnel later. Never trust a certificate merely because the failing endpoint presented it. Passing these tests is not proof of secure transport, every possible race/deadlock, unknown network/commit recovery or full authentication.
+
+Before running:
+
+1. Select a separate disposable database with a name ending in `_test`. Its dedicated user must have privileges only for that literal database, without global privileges, other database access, roles or `GRANT OPTION`. On MySQL 5.7, underscores in database-level grant patterns must be escaped; an unescaped `_` is a wildcard. Have the database administrator configure this correctly, rather than weakening the guard.
+2. Verify the schema prerequisites above and review the numbered SQL files. After configuring the private file in the next step, use `schema:migrate`, then `schema:check`, to apply/verify them on that empty test database. There will be six identity tables plus the migration-history table. The integration test requires current migration history and refuses extra tables, non-InnoDB tables, existing account/factor/recovery/event/owner-code data or initialized bootstrap. It does not import schemas, alter migration history or delete tables/databases.
+3. If the private `.env.setup-mysql-test` does not already exist in this backend folder, copy the [secret-free example](.env.setup-mysql-test.example) to that name. **Do not overwrite an existing filled file.** Restrict its permissions (for example `chmod 600` on Linux) and enter connection details in the editor, never in chat or source code. Quote values as needed for Node's environment-file syntax. Only the placeholder example is allowed in Git; the filled private file stays ignored. Do not put real values in the example or force-add the private file.
+
+   The template starts disabled, with blank password and confirmation. Fill the connection fields, review the complete database name (including the hosting-account prefix), enter the same name in `SETUP_MYSQL_CONFIRM`, and deliberately set `SETUP_MYSQL_TEST=enabled`. Enable `SETUP_MYSQL_MIGRATIONS` only when ready to apply reviewed SQL, then disable it after applying.
+
+   `SETUP_MYSQL_DATABASE` selects the connection target. `SETUP_MYSQL_CONFIRM` is an additional exact-match intent check: changing just the target without updating confirmation fails before connecting. It is not another password or independent authorization. Because both are stored together, copying or changing both incorrectly defeats this particular check; retain the test-mode/name restrictions, separate database-only credentials and selected-database/grant checks. Verified TLS is the normal transport; the explicitly approved disposable-test exception above is not a replacement for these safeguards.
+
+   Use the provider's MySQL hostname, not the phpMyAdmin URL. `localhost` refers to the machine running the command, so the hosting server's local connection settings may not work from a development computer. Confirm the remote endpoint and approved access path with the provider. In the default verified-TLS mode, the optional CA file supplies the server's trusted CA when the default trust store is insufficient; certificate and hostname verification cannot be disabled separately. The temporary plaintext exception must be selected explicitly and does not pretend to verify or encrypt anything.
+
+   This file is only for the current test CLI/integration checkpoint, not a production application configuration. Future deployment must supply environment-specific credentials privately through the hosting platform's secret configuration or a secret manager, never through Git. Keep the example and these instructions updated when required configuration changes.
+
+From the repository root:
+
+```sh
+npm run test:mysql:setup --workspace @myapps/platform-backend
+```
+
+Missing/disabled configuration fails explicitly; database tests are not silently skipped or included in the default unit-test command. The runner verifies the selected database, effective grants, strict SQL mode and foreign keys, takes a per-database advisory lock against another cooperating test run, and checks the schema/baseline state before writing fixtures. These checks complement, not replace, independently verified credentials/network isolation.
+
+The suite exercises persisted authority issuance, rollback after an audit insertion failure, generation-bound acknowledgment after rotation, rollback of completion plus role grant, and competing completions with only one success. All password/TOTP/recovery facts are fictional fixtures, not authentication. Cleanup is limited to the created fixture account and associated records. An interruption or unknown outcome can leave fixtures behind; the next run refuses nonempty state rather than silently deleting it. Inspect the isolated database before any retry.
+
+**React readiness:** The existing React app can be run for its current disabled sign-in screen, separately gated synthetic registration flow, or DEV-gated owner-code entry/status connected to the SQL-backed service. Persistent email verification, password, authenticator and recovery enrollment are not connected yet. SQL integration passing alone will not enable real credentials or administrator sessions.
 
 ## Simulated verification inbox
 

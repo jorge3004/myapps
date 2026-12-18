@@ -17,6 +17,7 @@ Thumbs.db
 # Env files
 .env
 .env.*
+!/apps/platform/backend/.env.setup-mysql-test.example
 
 # Build outputs
 dist/

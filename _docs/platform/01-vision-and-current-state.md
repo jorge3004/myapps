@@ -14,16 +14,22 @@ The current project is called `myapps`; Rivera Ideas is the working ecosystem na
 
 ## Proposed entry points
 
-The owner reports purchasing `riveraideas.com` as the working shared domain. The following addresses illustrate a possible navigation model; hosting, subdomain configuration, final branding, and exact addresses remain unverified or undecided.
+The owner reports purchasing `riveraideas.com` as the working shared domain. The following is the preferred navigation direction, not a description of deployed routes. Hosting, subdomain configuration, final branding, and implementation remain unverified or undecided.
 
-| Proposed address | Purpose |
+| Proposed address or path | Purpose |
 | --- | --- |
-| `riveraideas.com` | Shared home and personalized application dashboard |
+| `riveraideas.com/` | Shared home and personalized application dashboard |
+| `riveraideas.com/applications` | My applications: applications the signed-in user is authorized to open |
 | `access.riveraideas.com` | Shared access-management interface |
-| `jir3d.riveraideas.com` | JIR3D application |
+| `access.riveraideas.com/users` | Manage shared users and their access within the administrator's authority |
+| `access.riveraideas.com/applications` | Registered applications the administrator is authorized to manage |
+| `access.riveraideas.com/jir3d` | JIR3D roles and permissions within platform access management |
+| `jir3d.riveraideas.com/` | Enter the JIR3D application |
 | `architecture.riveraideas.com` | Possible future architecture application |
 
-One domain can have multiple subdomains; a separate registered domain for each application is not required. These addresses are navigation examples, not security boundaries. Authorization must be enforced for each application, action, and resource, regardless of the address used.
+The JIR3D access-management path opens the roles and permissions screen directly rather than adding a separate overview page. More specific paths can be added if administration grows. Custom roles and reusable permission sets remain exploratory; this navigation direction does not approve or implement them.
+
+My applications is for opening authorized applications; registered applications is an administration view and does not itself grant application or resource access. One domain can have multiple subdomains; a separate registered domain for each application is not required. These addresses are not security boundaries. Authentication and authorization must be enforced for each application, action, and resource, regardless of the address used.
 
 Users can enter through the shared portal or directly through an application using the shared account. The agreed navigation rules for a single available application, the application selector, explicit portal visits, and returning to a requested or last-visited page are described in [PL-52 and PL-53](03-pilot-prd.md). Retention, privacy, cross-device behavior, and sensitive or expired destinations remain open. Dashboard customization beyond the pilot's essentials remains deferred.
 

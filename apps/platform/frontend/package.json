@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "registration:local": "LOCAL_REGISTRATION_DEV=enabled VITE_LOCAL_REGISTRATION=enabled vite --host 127.0.0.1 --port 4177 --strictPort",
+    "administrator-setup:local": "OWNER_SETUP_DEV=enabled VITE_OWNER_SETUP=enabled vite --host 127.0.0.1 --port 4181 --strictPort",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",

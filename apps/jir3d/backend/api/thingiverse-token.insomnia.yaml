@@ -1,0 +1,30 @@
+type: spec.insomnia.rest/5.0
+schema_version: "5.1"
+name: Thingiverse OAuth - manual experiment
+meta:
+  id: wrk_a8d6343b09074f8c96707438022a7c27
+  description: Exchange a temporary authorization code; use a private local environment.
+collection:
+  - name: Exchange authorization code
+    meta:
+      id: req_986baf74a04a4f6db14ad90b37cf97d5
+      description: Form encoding is a starting point and has not been verified with Thingiverse.
+    method: POST
+    url: https://www.thingiverse.com/login/oauth/access_token
+    body:
+      mimeType: application/x-www-form-urlencoded
+      params:
+        - name: client_id
+          value: "{{ _.thingiverse_client_id }}"
+        - name: client_secret
+          value: "{{ _.thingiverse_client_secret }}"
+        - name: code
+          value: "{{ _.thingiverse_code }}"
+        - name: redirect_uri
+          value: "{{ _.thingiverse_redirect_uri }}"
+environments:
+  name: Base Environment
+  meta:
+    id: env_207343a39dc347e88a69fba4309f736b
+    isPrivate: false
+  data: {}

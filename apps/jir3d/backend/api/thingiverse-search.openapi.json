@@ -1,0 +1,112 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Thingiverse search - manual experiment",
+    "version": "1.0.0",
+    "description": "A small, read-only subset of the Thingiverse API for manual testing. This is not a JIR3D API or a complete Thingiverse contract. Verify behavior and usage rights with Thingiverse.",
+    "contact": {
+      "name": "Rivera Ideas"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.thingiverse.com",
+      "description": "Thingiverse production"
+    },
+    {
+      "url": "https://api-staging.thingiverse.com",
+      "description": "Thingiverse staging"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Search"
+    }
+  ],
+  "paths": {
+    "/search/{term}/": {
+      "get": {
+        "operationId": "searchThingiverseModels",
+        "summary": "Search Thingiverse models",
+        "description": "Read-only search for Things. The response and authentication behavior must be verified against the selected environment.",
+        "tags": ["Search"],
+        "security": [
+          {
+            "thingiverseBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "term",
+            "in": "path",
+            "required": true,
+            "description": "Search term.",
+            "schema": {
+              "type": "string",
+              "example": "bracket"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "description": "Search for Things.",
+            "schema": {
+              "type": "string",
+              "enum": ["things"],
+              "default": "things"
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "description": "Number of results per page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "example": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "hits": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "A Thing; fields and usage rights should be verified before use."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid request." },
+          "401": { "description": "Authentication required or rejected." },
+          "403": { "description": "Request forbidden." },
+          "404": { "description": "Resource not found." }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "thingiverseBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Provide the access token privately in the client. Never put it in this document."
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { matchesCode, readJsonObject, respondJson } from './httpUtils.js'
 
 interface LocalAsset {
@@ -11,7 +11,7 @@ interface LocalAsset {
 export function createLocalTestServer(options: {
   name: string
   assets: Map<string, LocalAsset>
-  execute: (input: Record<string, unknown>) => object
+  execute: (input: Record<string, unknown>, request: IncomingMessage, response: ServerResponse) => object
   isInvalidInput: (error: unknown) => boolean
   allowedOrigin?: string
   actionPath?: string
@@ -48,7 +48,7 @@ export function createLocalTestServer(options: {
       }
       const input = await readJsonObject(request)
       if (!input) return respondJson(response, 400, { error: 'Invalid request' })
-      return respondJson(response, 200, options.execute(input))
+      return respondJson(response, 200, options.execute(input, request, response))
     } catch (error) {
       if (options.isInvalidInput(error)) return respondJson(response, 400, { error: 'Invalid input' })
       console.error(`${options.name} operation failed:`, error instanceof Error ? error.message : 'Unknown error')

@@ -11,6 +11,8 @@ The previous platform, JIR3D, catalog, and shared packages are preserved in [the
 
 ## Shared work and references
 
+- **Platform contracts:** [OpenAPI draft](../apps/platform/backend/api/openapi.draft.json) for API operations; [versioned SQL migrations](../apps/platform/backend/schema/) for database structure, with [migration and schema-check instructions](../apps/platform/backend/README.md#schema-migrations-and-version-tracking). Database contents require separate backups.
+- [Walkthrough canvas conventions](WALKTHROUGH-CONVENTIONS.md): process rows, step order, desktop/mobile pairing, branches, and channel defaults for Stitch reviews.
 - [System roles and access overview](system-roles.md): cross-platform and JIR3D roles, scopes, and access boundaries.
 - [Pending work](PENDIENTES.md): the global list of open tasks.
 - [System documentation](DOCUMENTATION.md) and [endpoint guide](ENDPOINTS_GUIDE.md): references for the archived implementation; verify them against the code.

@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. No endpoint is ready for real users. Real password setup, sign-in, and email correction are not implemented.",
+    "description": "Exploratory contract only. Registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code exchange and status have a separate isolated-MySQL test service; administrator acknowledgment/completion remain unimplemented HTTP proposals. No endpoint is ready for real users. Real password setup, sign-in, and email correction are not implemented.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -26,9 +26,131 @@
     {
       "name": "Email verification",
       "description": "Email verification operations."
+    },
+    {
+      "name": "Administrator setup",
+      "description": "Private one-time owner-code exchange and limited status exist only in the explicitly enabled isolated-MySQL test service. Administrator enrollment/completion and production deployment are not implemented."
     }
   ],
   "paths": {
+    "/administrator-setup/owner-code/exchange": {
+      "post": {
+        "operationId": "exchangeInitialAdministratorOwnerCode",
+        "tags": ["Administrator setup"],
+        "servers": [
+          { "url": "https://example.invalid", "description": "Non-routable production proposal." },
+          { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test service only; use the frontend proxy for browser cookie checks." }
+        ],
+        "summary": "Exchange a privately provisioned one-time owner code",
+        "description": "Implemented only for isolated synthetic-data testing, not real users. Provision codes privately outside HTTP; no public issuance/reset operation exists. The test service binds a configured synthetic owner email, stores only a code verifier, requires exact Origin http://127.0.0.1:4181 and JSON, and bounds attempts to ten per minute per process. Atomically consume the code, rotate to distinct cookie authority and record an audit event. Preserve the 30-minute deadline from private provisioning, not exchange or browser activity. Reject used, expired, revoked or invalid codes and permanently closed bootstrap without revealing which condition failed. A lost/unknown response requires a status check and possibly private reauthorization, never automatic code replay. This creates no authenticated session, administrator role or application/printer grant.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["code"],
+          "properties": { "code": { "type": "string", "pattern": "^[a-f0-9]{64}$", "writeOnly": true, "description": "Private high-entropy owner code. Never put it in a URL, frontend configuration or logs." } }
+        } } } },
+        "responses": {
+          "204": {
+            "description": "Exchange committed; limited authority is sent only in a Secure HttpOnly cookie. Check status with that cookie before claiming readiness.",
+            "headers": {
+              "Set-Cookie": { "description": "__Host-ri-admin-setup; Secure; HttpOnly; SameSite=Strict; Path=/; Expires no later than the original provisioning deadline.", "schema": { "type": "string" } },
+              "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } }
+            }
+          },
+          "400": { "description": "Malformed request, code format or unexpected fields." },
+          "403": { "description": "Setup unavailable or browser request protections failed; do not disclose bootstrap state." },
+          "429": { "description": "Too many attempts.", "headers": { "Retry-After": { "schema": { "type": "string", "enum": ["60"] } } } },
+          "503": { "description": "Outcome unavailable or unknown. Check status; do not automatically resubmit the owner code." }
+        }
+      }
+    },
+    "/administrator-setup/status": {
+      "get": {
+        "operationId": "inspectInitialAdministratorSetup",
+        "tags": ["Administrator setup"],
+        "servers": [
+          { "url": "https://example.invalid", "description": "Non-routable production proposal." },
+          { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test owner setup service, not the registration simulation." }
+        ],
+        "summary": "Read the authorized first-administrator setup step",
+        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Production deployment, account enrollment and authentication still require design and integration tests.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "responses": {
+          "200": {
+            "description": "Current authorized step only; no session, roles or application grants are created.",
+            "headers": { "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } } },
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["nextStep"],
+              "properties": {
+                "nextStep": { "type": "string", "enum": ["account", "authenticator", "recovery-code", "acknowledgment", "completion"] }
+              }
+            } } }
+          },
+          "403": { "description": "Setup unavailable, authority invalid/expired, or account ineligible. Do not disclose account or bootstrap state." },
+          "503": { "description": "Current state could not be established; do not allow continuation." }
+        }
+      }
+    },
+    "/administrator-setup/recovery-code/acknowledge": {
+      "post": {
+        "operationId": "acknowledgeInitialAdministratorRecoveryCode",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "https://example.invalid", "description": "Unimplemented proposal, not part of the local registration service." }],
+        "summary": "Acknowledge saving the current initial recovery code",
+        "description": "Unimplemented HTTP contract. Recheck limited authority, designated account, verification/password/MFA prerequisites and the active recovery-code generation in a transaction. Record acknowledgment only for that generation. Never accept a pasted recovery code as storage proof. Acknowledgment is not proof of storage and does not create a session or finish setup. Exact Origin and authority-bound CSRF verification are required; token issuance and transport remain unimplemented.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/AdministratorSetupOrigin" },
+          { "$ref": "#/components/parameters/AdministratorSetupCsrf" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["generation"],
+            "properties": { "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
+          } } }
+        },
+        "responses": {
+          "204": { "description": "Acknowledgment committed for the current code generation. No administrator session is created." },
+          "400": { "description": "Malformed request; do not accept secrets in the acknowledgment body." },
+          "403": { "description": "Setup authority or browser request protections failed, or setup unavailable. Do not disclose account state." },
+          "409": { "description": "Authorized request has incomplete prerequisites or the recovery code changed. Read current authorized state before continuing." },
+          "503": { "description": "Outcome unavailable or unknown. Do not claim acknowledgment or blindly repeat the mutation." }
+        }
+      }
+    },
+    "/administrator-setup/complete": {
+      "post": {
+        "operationId": "completeInitialAdministratorSetup",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "https://example.invalid", "description": "Unimplemented proposal, not part of the local registration service." }],
+        "summary": "Complete first-administrator setup without signing in",
+        "description": "Unimplemented HTTP contract. Lock and recheck current setup/account/authority/factor/recovery rows, including acknowledgment of the active code. Atomically grant initial platform administration, close bootstrap, consume authority and record the security event. Return success only after confirmed commit. Do not establish a session or grant application/printer access; require fresh password-and-authenticator sign-in. Handle races and unknown commit outcomes explicitly. This is not established-administrator recovery.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/AdministratorSetupOrigin" },
+          { "$ref": "#/components/parameters/AdministratorSetupCsrf" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false } } }
+        },
+        "responses": {
+          "204": {
+            "description": "Completion committed and setup authority ended. Fresh password-and-authenticator sign-in is required; no sign-in session is created.",
+            "headers": { "Set-Cookie": { "description": "Clear the proposed limited-setup cookie, not an authenticated-session cookie.", "schema": { "type": "string" } } }
+          },
+          "400": { "description": "Malformed request." },
+          "403": { "description": "Setup authority or browser request protections failed, or setup unavailable. Completed bootstrap cannot be reopened." },
+          "409": { "description": "Authorized setup has incomplete current prerequisites or a conflicting change; no success is claimed." },
+          "503": { "description": "Outcome unavailable or unknown. Do not sign in, blindly retry, or claim completion; use a separately authorized status/recovery path." }
+        }
+      }
+    },
     "/registrations": {
       "post": {
         "operationId": "requestIndependentRegistration",
@@ -302,6 +424,20 @@
   },
   "components": {
     "parameters": {
+      "AdministratorSetupOrigin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "description": "Proposed browser contract: match the exact server-configured frontend Origin. Deployment value remains open. Origin is not authentication.",
+        "schema": { "type": "string" }
+      },
+      "AdministratorSetupCsrf": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "description": "Proposed server-issued token bound to the limited setup authority. Issuance, verification and browser handoff are not implemented. Never use a public flow marker as proof.",
+        "schema": { "type": "string" }
+      },
       "LocalFrontendOrigin": {
         "name": "Origin",
         "in": "header",
@@ -311,6 +447,12 @@
       }
     },
     "securitySchemes": {
+      "AdministratorSetupAuthority": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-ri-admin-setup",
+        "description": "Host-only Secure, HttpOnly, SameSite=Strict, Path=/ limited authority in the isolated test service; production deployment remains unimplemented. This is not a sign-in session or the local registration cookie. Authority expires at the private owner-code provisioning deadline, 30 minutes after private issuance or reauthorization, without extension by exchange or browser activity. Cookie expiry must not exceed that deadline. Never put the secret in a URL, response body, logs or browser storage."
+      },
       "LocalSetupCookie": {
         "type": "apiKey",
         "in": "cookie",

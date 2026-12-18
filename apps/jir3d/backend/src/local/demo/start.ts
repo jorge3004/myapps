@@ -10,6 +10,7 @@ server.listen(LOCAL_BACKEND_PORT, '127.0.0.1', () => {
   if (!address || typeof address === 'string') throw new Error('Local demo address is unavailable')
   console.log(`Local simulation API: http://127.0.0.1:${address.port}/`)
   console.log(`Local frontend: ${LOCAL_FRONTEND_ORIGIN}/`)
+  console.log(`Open this private setup link: ${LOCAL_FRONTEND_ORIGIN}/#local-setup=${code}`)
   console.log(`Temporary access code: ${code}`)
   console.log('Use fictional fixtures only. Press Ctrl+C to stop and discard the simulation.')
 })

@@ -5,12 +5,18 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
-    proxy: process.env.LOCAL_REGISTRATION_DEV === 'enabled' ? {
+    proxy: {
+      ...(process.env.LOCAL_REGISTRATION_DEV === 'enabled' ? {
       '/registrations': { target: 'http://127.0.0.1:4176', changeOrigin: true },
       '/email-verification/resend': { target: 'http://127.0.0.1:4176', changeOrigin: true },
       '/email-verification/confirm': { target: 'http://127.0.0.1:4176', changeOrigin: true },
       '/initial-password-setup': { target: 'http://127.0.0.1:4176', changeOrigin: true },
       '/local/inbox': { target: 'http://127.0.0.1:4176', changeOrigin: true },
-    } : undefined,
+      } : {}),
+      ...(process.env.OWNER_SETUP_DEV === 'enabled' ? {
+        '/administrator-setup/owner-code/exchange': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/status': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+      } : {}),
+    },
   },
 })
