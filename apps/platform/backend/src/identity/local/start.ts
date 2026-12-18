@@ -25,7 +25,8 @@ async function main() {
     ...await setupTestTransportOptions(configuration),
   })
   const store = createMySqlAdministratorSetup(pool)
-  const server = createOwnerSetupTestServer(store, process.env)
+  const inboxCode = await loadPrivateOwnerCode(new URL('../../../.env.setup-owner-inbox', import.meta.url), 'SETUP_ADMIN_INBOX_CODE')
+  const server = createOwnerSetupTestServer(store, process.env, inboxCode)
   const lockName = setupDatabaseLockName(database)
   let locked = false
   const owner = await pool.getConnection().catch(async () => {

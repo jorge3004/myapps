@@ -27,12 +27,12 @@ test('owner code is submitted only in a POST body and readiness requires the ret
   await user.type(screen.getByLabelText('One-time owner code'), 'a'.repeat(64))
   await user.click(screen.getByRole('button', { name: 'Authorize setup' }))
   expect(await screen.findByRole('heading', { name: 'Owner authorization confirmed' })).toBeDefined()
-  expect(screen.getByText(/Email verification, password, authenticator and recovery enrollment are not connected/)).toBeDefined()
+  expect(screen.getByText(/Owner-code entry and email verification are connected/)).toBeDefined()
   expect(fetchMock).toHaveBeenNthCalledWith(2, '/administrator-setup/owner-code/exchange', expect.objectContaining({
     method: 'POST', redirect: 'error', body: JSON.stringify({ code: 'a'.repeat(64) }),
   }))
   expect(fetchMock.mock.calls[2]?.[0]).toBe('/administrator-setup/status')
-  expect(document.querySelector('input')).toBeNull()
+  expect(screen.queryByLabelText('One-time owner code')).toBeNull()
   expect(JSON.stringify(localStorage)).not.toContain('a'.repeat(64))
 })
 

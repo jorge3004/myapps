@@ -5,21 +5,38 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { loadPrivateOwnerCode } from './ownerCodeFile.js'
-import { createOwnerSetupTestServer, OWNER_SETUP_FRONTEND_ORIGIN } from './server.js'
+import { createOwnerSetupTestServer, OWNER_SETUP_FRONTEND_ORIGIN, type OwnerSetupStore } from './server.js'
 import type { MySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
+import { SimulatedVerificationInbox } from '../../registration/local/memoryAdapters.js'
 
 const code = 'a'.repeat(64)
 const proof = 'b'.repeat(43)
+const inboxCode = 'c'.repeat(64)
 const env = { NODE_ENV: 'test', SETUP_ADMIN_WEB: 'enabled' }
 
-async function fixture(t: { after: (callback: () => Promise<void>) => void }, store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect'>, now = () => Date.now()) {
-  const server = createOwnerSetupTestServer(store, env, now)
+function verificationStore(store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect'> & Partial<OwnerSetupStore>): OwnerSetupStore {
+  return {
+    requestEmailVerification: async () => { throw new Error('Unexpected email request') },
+    recordEmailDelivery: async () => { throw new Error('Unexpected delivery update') },
+    confirmEmailVerification: async () => { throw new Error('Unexpected confirmation') },
+    inspectInitialPasswordPermission: async () => { throw new Error('Unexpected readiness check') },
+    ...store,
+  }
+}
+
+async function fixture(t: { after: (callback: () => Promise<void>) => void }, store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect'> & Partial<OwnerSetupStore>, now = () => Date.now()) {
+  const server = createOwnerSetupTestServer(verificationStore(store), env, inboxCode, now)
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
   const url = `http://127.0.0.1:${address.port}`
   return {
+    url,
+    post: (path: string, body: object, cookie = '') => fetch(`${url}/administrator-setup/${path}`, {
+      method: 'POST', headers: { Origin: OWNER_SETUP_FRONTEND_ORIGIN, 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify(body),
+    }),
     status: (cookie?: string) => fetch(`${url}/administrator-setup/status`, { headers: cookie ? { Cookie: cookie } : {} }),
     exchange: (origin = OWNER_SETUP_FRONTEND_ORIGIN, body = JSON.stringify({ code })) => fetch(`${url}/administrator-setup/owner-code/exchange`, {
       method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body,
@@ -41,7 +58,7 @@ test('web exchange requires explicit test mode, exact Origin and a single code f
       return { status: 'allowed', nextStep: 'account' }
     },
   }
-  assert.throws(() => createOwnerSetupTestServer(store, { ...env, NODE_ENV: 'production' }), /test mode/)
+  assert.throws(() => createOwnerSetupTestServer(verificationStore(store), { ...env, NODE_ENV: 'production' }, inboxCode), /test mode/)
   const http = await fixture(t, store)
   assert.equal((await http.exchange('https://untrusted.invalid')).status, 403)
   assert.equal((await http.exchange('', JSON.stringify({ code }))).status, 403)
@@ -86,6 +103,80 @@ test('web entry bounds attempts and surfaces uncertain outcomes without leaking 
   assert.equal(body.includes('driver'), false)
 })
 
+test('verification requests bind to owner authority and expose messages only through a separately protected test inbox', async t => {
+  const token = 'v'.repeat(43)
+  const deliveries: string[] = []
+  let requests = 0
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'account' } },
+    async requestEmailVerification(value) {
+      assert.equal(value, proof)
+      return ++requests === 1 ? { status: 'issued', email: 'owner@example.test', token } : { status: 'pending' }
+    },
+    async recordEmailDelivery(value, outcome) { assert.equal(value, token); deliveries.push(outcome) },
+  })
+  const path = `${http.url}/administrator-setup/test-inbox`
+  assert.equal((await fetch(path)).status, 403)
+  assert.equal((await fetch(path, { headers: { 'X-Setup-Inbox-Code': 'wrong' } })).status, 403)
+  assert.equal((await http.post('email-verification/request', {})).status, 403)
+  const cookie = `__Host-ri-admin-setup=${proof}`
+  assert.equal((await http.post('email-verification/request', { email: 'other@example.test' }, cookie)).status, 400)
+  const first = await http.post('email-verification/request', {}, cookie)
+  const second = await http.post('email-verification/request', {}, cookie)
+  assert.equal(first.status, 202)
+  assert.deepEqual(await first.json(), await second.json())
+  assert.deepEqual(deliveries, ['accepted'])
+  const inbox = await fetch(path, { headers: { 'X-Setup-Inbox-Code': inboxCode } })
+  assert.deepEqual(await inbox.json(), { messages: [{ email: 'owner@example.test', type: 'verification', token }] })
+})
+
+test('explicit email confirmation uses a distinct cookie and marker; GET and owner cookies cannot confirm or grant password readiness', async t => {
+  const token = 'v'.repeat(43)
+  const marker = 'd'.repeat(32)
+  let confirmations = 0
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'account' } },
+    async confirmEmailVerification(value, inputMarker) {
+      assert.equal(value, token); assert.equal(inputMarker, marker)
+      confirmations++
+      return { status: 'confirmed', permission: proof, expiresAt: Date.now() + 900_000 }
+    },
+    async inspectInitialPasswordPermission(value, inputMarker) {
+      return value === proof && inputMarker === marker ? { email: 'owner@example.test' } : undefined
+    },
+  })
+  assert.equal((await fetch(`${http.url}/administrator-setup/email-verification/confirm`)).status, 404)
+  assert.equal(confirmations, 0)
+  assert.equal((await http.post('email-verification/confirm', { token, marker, extra: true })).status, 400)
+  const confirmed = await http.post('email-verification/confirm', { token, marker })
+  assert.equal(confirmed.status, 204)
+  assert.equal(await confirmed.text(), '')
+  assert.match(confirmed.headers.get('set-cookie') ?? '', /^__Host-ri-admin-initial-password=.*; Expires=.*; Path=\/; Secure; HttpOnly; SameSite=Strict$/)
+  assert.equal((await http.post('initial-password/readiness', { marker }, `__Host-ri-admin-setup=${proof}`)).status, 403)
+  const cookie = `__Host-ri-admin-initial-password=${proof}`
+  assert.equal((await http.post('initial-password/readiness', { marker }, `${cookie}; ${cookie}`)).status, 403)
+  assert.equal((await http.post('initial-password/readiness', { marker: 'e'.repeat(32) }, cookie)).status, 403)
+  assert.deepEqual(await (await http.post('initial-password/readiness', { marker }, cookie)).json(), { email: 'owner@example.test' })
+})
+
+test('simulated delivery failures remain neutral, recorded and sanitized', async t => {
+  const token = 'v'.repeat(43)
+  const logs: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => { logs.push(args) })
+  t.mock.method(SimulatedVerificationInbox.prototype, 'send', async () => { throw new Error(token) })
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'account' } },
+    async requestEmailVerification() { return { status: 'issued', email: 'owner@example.test', token } },
+    async recordEmailDelivery(value, outcome) { assert.equal(value, token); assert.equal(outcome, 'failed') },
+  })
+  assert.equal((await http.post('email-verification/request', {}, `__Host-ri-admin-setup=${proof}`)).status, 202)
+  assert.equal(logs.length, 1)
+  assert.equal(JSON.stringify(logs).includes(token), false)
+})
+
 test('private owner-code file is generated once and refuses shared permissions or symlinks', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'myapps-owner-code-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -93,6 +184,9 @@ test('private owner-code file is generated once and refuses shared permissions o
   const first = await loadPrivateOwnerCode(path)
   assert.match(first, /^[a-f0-9]{64}$/)
   assert.equal(await loadPrivateOwnerCode(path), first)
+  const inboxPath = pathToFileURL(join(directory, 'private-inbox'))
+  assert.match(await loadPrivateOwnerCode(inboxPath, 'SETUP_ADMIN_INBOX_CODE'), /^[a-f0-9]{64}$/)
+  await assert.rejects(loadPrivateOwnerCode(inboxPath), /Invalid private owner-code/)
   await chmod(path, 0o644)
   await assert.rejects(loadPrivateOwnerCode(path), /private regular file/)
   await chmod(path, 0o600)

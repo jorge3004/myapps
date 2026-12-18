@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { initializeMySqlSession } from '../database/mysqlSession.js'
 import {
@@ -8,6 +8,7 @@ import {
   exchangeInitialAdministratorOwnerCode,
   inspectInitialAdministratorSetup,
   issueInitialAdministratorOwnerCode,
+  verifyInitialAdministratorEmail,
   type AdministratorSetupState,
   type SetupOwnerCode,
 } from './administratorSetup.js'
@@ -15,6 +16,10 @@ import {
 type SqlValue = string | number | Buffer | null
 type SqlRow = Readonly<Record<string, unknown>>
 type Rejection = Extract<ReturnType<typeof completeInitialAdministratorSetup>, { status: 'rejected' }>
+const LINK_LIFETIME = 86_400_000
+const PERMISSION_LIFETIME = 900_000
+const TOKEN = /^[A-Za-z0-9_-]{43}$/
+const MARKER = /^[a-f0-9]{32}$/
 
 export interface SetupSqlConnection {
   read(sql: string, values: SqlValue[]): Promise<readonly SqlRow[]>
@@ -155,6 +160,24 @@ async function writeOne(connection: SetupSqlConnection, sql: string, values: Sql
   if (await connection.write(sql, values) !== 1) throw new SetupPersistenceError('write-conflict')
 }
 
+async function accountEmail(connection: SetupSqlConnection, accountId: string): Promise<{ email: string; lookup: Buffer }> {
+  const row = oneRow(await connection.read(
+    'SELECT email, email_lookup FROM platform_identity_accounts WHERE id = ? FOR UPDATE', [accountId],
+  ))
+  const lookup = binary(row.email_lookup) ?? invalid()
+  if (typeof row.email !== 'string' || row.email.length > 77 || !/^[^\s@]+@example\.test$/i.test(row.email) ||
+      !lookup.equals(Buffer.from(row.email.toLowerCase()))) return invalid()
+  return { email: row.email, lookup }
+}
+
+function liveEmailProof(row: SqlRow, accountId: string, lookup: Buffer, time: number, lifetime: number): boolean {
+  const issuedAt = timestamp(row.issued_at, time) ?? invalid()
+  const expiresAt = integer(row.expires_at)
+  if (expiresAt !== issuedAt + lifetime) return invalid()
+  return row.account_id === accountId && (binary(row.email_lookup) ?? invalid()).equals(lookup) &&
+    timestamp(row.consumed_at, time) === null && time < expiresAt
+}
+
 type SetupChange = Extract<ReturnType<typeof completeInitialAdministratorSetup>, { status: 'changed' }>
 
 async function saveBootstrap(connection: SetupSqlConnection, change: SetupChange): Promise<void> {
@@ -174,7 +197,7 @@ async function saveBootstrap(connection: SetupSqlConnection, change: SetupChange
 async function recordEvent(
   connection: SetupSqlConnection,
   change: SetupChange,
-  event: 'authority-issued' | 'recovery-code-saved' | 'setup-completed' | 'owner-code-issued' | 'owner-code-exchanged',
+  event: 'authority-issued' | 'recovery-code-saved' | 'setup-completed' | 'owner-code-issued' | 'owner-code-exchanged' | 'email-verified',
   now: number,
 ): Promise<void> {
   await writeOne(connection, `INSERT INTO platform_identity_setup_events
@@ -183,7 +206,8 @@ async function recordEvent(
     randomUUID(), change.state.revision, change.state.account?.id ?? invalid(), event,
     event === 'authority-issued' ? 'trusted-terminal'
       : event === 'owner-code-issued' ? 'owner-provisioning'
-      : event === 'owner-code-exchanged' ? 'owner-code' : 'setup-authority', now,
+      : event === 'owner-code-exchanged' ? 'owner-code'
+      : event === 'email-verified' ? 'email-link' : 'setup-authority', now,
     event === 'recovery-code-saved' ? change.state.recoveryCode?.generation ?? invalid() : null,
   ])
 }
@@ -240,6 +264,101 @@ export class MySqlAdministratorSetup {
     return this.transaction(async connection => {
       const { state, time } = await loadState(connection, this.now)
       return inspectInitialAdministratorSetup(state, secret, time)
+    })
+  }
+
+  async requestEmailVerification(secret: string): Promise<
+    { status: 'issued'; email: string; token: string } | { status: 'pending' } | Rejection
+  > {
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      let time = loadedAt
+      const authority = inspectInitialAdministratorSetup(state, secret, time)
+      if (authority.status !== 'allowed') return authority
+      if (!state.account || state.account.emailVerified || state.account.passwordEstablished) return { status: 'pending' }
+      const accountId = state.account.id
+      const { email, lookup } = await accountEmail(connection, accountId)
+      const previous = optionalRow(await connection.read(
+        'SELECT last_request_at FROM platform_identity_email_verification_state WHERE account_id = ? FOR UPDATE', [accountId],
+      ))
+      time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      const currentAuthority = inspectInitialAdministratorSetup(state, secret, time)
+      if (currentAuthority.status !== 'allowed') return currentAuthority
+      const lastRequest = previous ? timestamp(previous.last_request_at, time) ?? invalid() : null
+      if (previous) {
+        await connection.write('UPDATE platform_identity_email_verification_state SET last_request_at = ? WHERE account_id = ?', [time, accountId])
+      } else {
+        await writeOne(connection, 'INSERT INTO platform_identity_email_verification_state (account_id, last_request_at) VALUES (?, ?)', [accountId, time])
+      }
+      if (lastRequest !== null && time - lastRequest < 60_000) return { status: 'pending' }
+      const expiresAt = integer(time + LINK_LIFETIME)
+      const token = randomBytes(32).toString('base64url')
+      await writeOne(connection, `INSERT INTO platform_identity_email_verification_links
+        (verifier, account_id, email_lookup, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+      [createHash('sha256').update(token).digest(), accountId, lookup, time, expiresAt])
+      return { status: 'issued', email, token }
+    })
+  }
+
+  async recordEmailDelivery(token: string, outcome: 'accepted' | 'failed'): Promise<void> {
+    if (!TOKEN.test(token)) return invalid()
+    await this.transaction(async connection => {
+      await writeOne(connection, `UPDATE platform_identity_email_verification_links SET delivery_state = ?
+        WHERE verifier = ? AND delivery_state = 'pending'`, [outcome, createHash('sha256').update(token).digest()])
+    })
+  }
+
+  async confirmEmailVerification(token: string, marker: string): Promise<
+    { status: 'confirmed'; permission: string; expiresAt: number } | { status: 'rejected' }
+  > {
+    if (!TOKEN.test(token) || !MARKER.test(marker)) return { status: 'rejected' }
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (state.completedAt !== null || !state.account?.enabled || state.account.platformAdministrator ||
+          state.account.emailVerified || state.account.passwordEstablished) return { status: 'rejected' }
+      const accountId = state.account.id
+      const { lookup } = await accountEmail(connection, accountId)
+      const link = optionalRow(await connection.read(
+        'SELECT * FROM platform_identity_email_verification_links WHERE verifier = ? FOR UPDATE',
+        [createHash('sha256').update(token).digest()],
+      ))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      if (!link || !liveEmailProof(link, accountId, lookup, time, LINK_LIFETIME)) return { status: 'rejected' }
+      const change = verifyInitialAdministratorEmail(state, time)
+      if (change.status !== 'changed') return { status: 'rejected' }
+      const permission = randomBytes(32).toString('base64url')
+      const expiresAt = integer(time + PERMISSION_LIFETIME)
+      await writeOne(connection, `UPDATE platform_identity_accounts SET email_verified_at = ?
+        WHERE id = ? AND email_verified_at IS NULL AND password_hash IS NULL AND enabled = 1`, [time, accountId])
+      await connection.write(`UPDATE platform_identity_email_verification_links SET consumed_at = ?
+        WHERE account_id = ? AND consumed_at IS NULL`, [time, accountId])
+      await writeOne(connection, `INSERT INTO platform_identity_initial_setup_permissions
+        (verifier, account_id, email_lookup, marker, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      [createHash('sha256').update(permission).digest(), accountId, lookup, Buffer.from(marker, 'hex'), time, expiresAt])
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, 'email-verified', time)
+      return { status: 'confirmed', permission, expiresAt }
+    })
+  }
+
+  async inspectInitialPasswordPermission(permission: string, marker: string): Promise<{ email: string } | undefined> {
+    if (!TOKEN.test(permission) || !MARKER.test(marker)) return undefined
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (state.completedAt !== null || !state.account?.enabled || !state.account.emailVerified ||
+          state.account.passwordEstablished || state.account.platformAdministrator) return undefined
+      const { email, lookup } = await accountEmail(connection, state.account.id)
+      const row = optionalRow(await connection.read(
+        'SELECT * FROM platform_identity_initial_setup_permissions WHERE verifier = ? FOR UPDATE',
+        [createHash('sha256').update(permission).digest()],
+      ))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      if (!row || !liveEmailProof(row, state.account.id, lookup, time, PERMISSION_LIFETIME) ||
+          !(binary(row.marker, 16) ?? invalid()).equals(Buffer.from(marker, 'hex'))) return undefined
+      return { email }
     })
   }
 

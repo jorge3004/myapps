@@ -18,6 +18,7 @@ function fixture() {
     }],
     platform_identity_accounts: [{
       id: accountId, enabled: 1, given_names: 'Alex', first_last_name: 'Sample',
+      email: 'owner@example.test', email_lookup: Buffer.from('owner@example.test'),
       email_verified_at: '1000', password_hash: Buffer.from('fictional-hash'),
       password_established_at: '1000', platform_administrator_granted_at: null,
     }],
@@ -29,6 +30,9 @@ function fixture() {
       generation: '1', verifier: Buffer.alloc(32, 1), issued_at: '1000',
       consumed_at: null, saved_acknowledged_at: null, replacement_required: 0,
     }],
+    platform_identity_email_verification_state: [],
+    platform_identity_email_verification_links: [],
+    platform_identity_initial_setup_permissions: [],
   }
   const writes: { sql: string; values: unknown[] }[] = []
   const calls: string[] = []
@@ -78,6 +82,97 @@ function fixture() {
 function persistenceFailure(kind: SetupPersistenceError['kind']) {
   return (error: unknown) => error instanceof SetupPersistenceError && error.kind === kind
 }
+
+const emailToken = 'v'.repeat(43)
+const marker = 'c'.repeat(32)
+function pendingEmail() {
+  const f = fixture()
+  Object.assign(f.rows.platform_identity_accounts?.[0] ?? {}, {
+    email_verified_at: null, password_hash: null, password_established_at: null,
+  })
+  f.rows.platform_identity_email_verification_links = [{
+    account_id: accountId, email_lookup: Buffer.from('owner@example.test'),
+    issued_at: '1000', expires_at: '86401000', consumed_at: null,
+  }]
+  return f
+}
+
+test('email request persists only a verifier and enforces durable resend timing and current owner authority', async () => {
+  const f = pendingEmail()
+  const result = await f.store.requestEmailVerification(secret)
+  assert.equal(result.status, 'issued')
+  if (result.status !== 'issued') throw new Error('Expected verification link')
+  assert.equal(result.email, 'owner@example.test')
+  assert.match(result.token, /^[A-Za-z0-9_-]{43}$/)
+  const insert = f.writes.find(write => write.sql.includes('INSERT INTO platform_identity_email_verification_links'))
+  assert.deepEqual(insert?.values, [createHash('sha256').update(result.token).digest(),
+    accountId, Buffer.from(result.email), 1500, 86_401_500])
+  f.rows.platform_identity_email_verification_state = [{ last_request_at: '1500' }]
+  assert.deepEqual(await f.store.requestEmailVerification(secret), { status: 'pending' })
+  assert.equal(f.writes.filter(write => write.sql.includes('INSERT INTO platform_identity_email_verification_links')).length, 1)
+  const waiting = pendingEmail()
+  let reads = 0
+  waiting.afterRead(() => { if (++reads === 6) waiting.setTime(2000) })
+  assert.deepEqual(await waiting.store.requestEmailVerification(secret), { status: 'rejected', reason: 'invalid-authority' })
+  assert.equal(waiting.writes.length, 0)
+})
+
+test('email confirmation atomically verifies, invalidates links and issues a separately bound 15-minute permission', async () => {
+  const f = pendingEmail()
+  const confirmed = await f.store.confirmEmailVerification(emailToken, marker)
+  if (confirmed.status !== 'confirmed') throw new Error('Expected confirmed email')
+  assert.equal(confirmed.expiresAt, 901_500)
+  assert.equal(f.writes.length, 5)
+  const permission = f.writes.find(write => write.sql.includes('INSERT INTO platform_identity_initial_setup_permissions'))
+  assert.deepEqual(permission?.values, [createHash('sha256').update(confirmed.permission).digest(), accountId,
+    Buffer.from('owner@example.test'), Buffer.from(marker, 'hex'), 1500, 901_500])
+  const bootstrap = f.writes.find(write => write.sql.includes('UPDATE platform_identity_bootstrap'))
+  assert.deepEqual(bootstrap?.values.slice(3, 5), [1000, 2000])
+  assert.equal(f.writes.some(write => write.sql.includes('platform_administrator_granted_at =')), false)
+  Object.assign(f.rows.platform_identity_accounts?.[0] ?? {}, { email_verified_at: 1500 })
+  f.rows.platform_identity_initial_setup_permissions = [{
+    account_id: accountId, email_lookup: Buffer.from('owner@example.test'), marker: Buffer.from(marker, 'hex'),
+    issued_at: 1500, expires_at: 901_500, consumed_at: null,
+  }]
+  assert.deepEqual(await f.store.inspectInitialPasswordPermission(confirmed.permission, marker), { email: 'owner@example.test' })
+  assert.equal(await f.store.inspectInitialPasswordPermission(confirmed.permission, 'd'.repeat(32)), undefined)
+  f.setTime(901_500)
+  assert.equal(await f.store.inspectInitialPasswordPermission(confirmed.permission, marker), undefined)
+})
+
+test('email proof rejects exact expiry, replay, changed account/address, and closure without writes', async () => {
+  for (const change of [
+    { consumed_at: 1200 }, { account_id: 'another-account' }, { email_lookup: Buffer.from('old@example.test') },
+  ]) {
+    const f = pendingEmail()
+    Object.assign(f.rows.platform_identity_email_verification_links?.[0] ?? {}, change)
+    assert.deepEqual(await f.store.confirmEmailVerification(emailToken, marker), { status: 'rejected' })
+    assert.equal(f.writes.length, 0)
+  }
+  const expired = pendingEmail()
+  let reads = 0
+  expired.afterRead(() => { if (++reads === 6) expired.setTime(86_401_000) })
+  assert.deepEqual(await expired.store.confirmEmailVerification(emailToken, marker), { status: 'rejected' })
+  assert.equal(expired.writes.length, 0)
+  const closed = pendingEmail()
+  Object.assign(closed.rows.platform_identity_bootstrap?.[0] ?? {}, { completed_at: 1000 })
+  assert.deepEqual(await closed.store.confirmEmailVerification(emailToken, marker), { status: 'rejected' })
+  assert.equal(closed.writes.length, 0)
+})
+
+test('email verification failures roll back all changes and never publish proof on unknown commit', async () => {
+  for (const failAt of [3, 5]) {
+    const f = pendingEmail()
+    f.failAtWrite(failAt)
+    await assert.rejects(f.store.confirmEmailVerification(emailToken, marker), persistenceFailure('unavailable'))
+    assert.deepEqual(f.calls.slice(-2), ['rollback', 'release'])
+    assert.equal(f.calls.includes('commit'), false)
+  }
+  const unknown = pendingEmail()
+  unknown.failCommit()
+  await assert.rejects(unknown.store.confirmEmailVerification(emailToken, marker), persistenceFailure('commit-unknown'))
+  assert.deepEqual(unknown.calls.slice(-2), ['commit', 'destroy'])
+})
 
 test('maps bigint/binary facts and evaluates expiry after waiting for locks', async () => {
   const f = fixture()

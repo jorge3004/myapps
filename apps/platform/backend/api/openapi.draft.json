@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code exchange and status have a separate isolated-MySQL test service; administrator acknowledgment/completion remain unimplemented HTTP proposals. No endpoint is ready for real users. Real password setup, sign-in, and email correction are not implemented.",
+    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification and initial-password permission readiness have a separate isolated-MySQL test service; administrator password enrollment, acknowledgment/completion and sign-in remain unimplemented. No endpoint is ready for real users.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -29,7 +29,7 @@
     },
     {
       "name": "Administrator setup",
-      "description": "Private one-time owner-code exchange and limited status exist only in the explicitly enabled isolated-MySQL test service. Administrator enrollment/completion and production deployment are not implemented."
+      "description": "Private owner-code entry, persistent email verification and limited permission readiness exist only in the explicitly enabled isolated-MySQL test service. Password/MFA/recovery enrollment, administrator completion and production deployment are not implemented."
     }
   ],
   "paths": {
@@ -73,7 +73,7 @@
           { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test owner setup service, not the registration simulation." }
         ],
         "summary": "Read the authorized first-administrator setup step",
-        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Production deployment, account enrollment and authentication still require design and integration tests.",
+        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Production deployment and remaining profile/password/MFA/recovery enrollment and authentication still require design and integration tests.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "responses": {
           "200": {
@@ -90,6 +90,98 @@
           },
           "403": { "description": "Setup unavailable, authority invalid/expired, or account ineligible. Do not disclose account or bootstrap state." },
           "503": { "description": "Current state could not be established; do not allow continuation." }
+        }
+      }
+    },
+    "/administrator-setup/email-verification/request": {
+      "post": {
+        "operationId": "requestAdministratorEmailVerification",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
+        "summary": "Request verification for the designated owner account",
+        "description": "Require valid owner authority, exact frontend Origin http://127.0.0.1:4181 and an empty JSON object. The caller cannot select or change the address. Persist only a random token's SHA-256 verifier, bound to the current account and normalized address for 24 hours. Persist the last request time; wait 60 seconds after the initial or any subsequent request, including suppressed requests. Preserve earlier unused, unexpired links. Always return the same neutral 202 for eligible, already-verified and throttled requests under valid owner authority. Attempt only simulated delivery and persist accepted/failed status; accepted means the process-local test inbox, not real email. A pending delivery after a crash is not a promise of delivery. This is not independent registration or a production resend endpoint.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false } } } },
+        "responses": {
+          "202": { "description": "Neutral response; no delivery promise.", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["message"],
+            "properties": { "message": { "type": "string", "enum": ["If this account needs verification, a message may be available in the test inbox."] } }
+          } } } },
+          "400": { "description": "Malformed JSON or unexpected fields." },
+          "403": { "description": "Owner authority or browser protections failed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or uncertain outcome; do not claim delivery." }
+        }
+      }
+    },
+    "/administrator-setup/email-verification/confirm": {
+      "post": {
+        "operationId": "confirmAdministratorEmailVerification",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
+        "summary": "Explicitly confirm a persisted email-verification link",
+        "description": "Only explicit confirmation submits the fragment token and a fresh page-memory marker. GET/opening the page never consumes or verifies a link. Require exact frontend Origin http://127.0.0.1:4181 and JSON; the email token proves only email ownership, so confirmation does not require or renew owner authority. Lock bootstrap/account before the link; recheck current account, address, eligibility and exact 24-hour expiry. Atomically verify email, consume all verification links, create a marker-bound 15-minute initial-password-only permission and record a revision-bound audit event. Return proof only after confirmed commit, in its distinct Secure HttpOnly cookie. No password, session, role, MFA, application or printer access is created. Future administrator password mutations must independently require valid owner authority as well as password permission. Lost/unknown outcomes must not cause automatic confirmation replay; persistent setup-email recovery is not implemented.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdministratorEmailConfirmation" } } } },
+        "responses": {
+          "204": { "description": "Verification, permission and audit committed. Separately check browser permission readiness.", "headers": {
+            "Set-Cookie": { "description": "__Host-ri-admin-initial-password; Secure; HttpOnly; SameSite=Strict; Path=/; Expires no later than confirmation plus 15 minutes. Never a sign-in or owner-authority cookie.", "schema": { "type": "string" } }
+          } },
+          "400": { "description": "Malformed, expired, used, ineligible or invalid link. Do not disclose account state." },
+          "403": { "description": "Browser protections failed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or unknown transaction outcome; never claim verification or automatically replay." }
+        }
+      }
+    },
+    "/administrator-setup/initial-password/readiness": {
+      "post": {
+        "operationId": "inspectAdministratorInitialPasswordPermission",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
+        "summary": "Check the distinct initial-password permission and page marker",
+        "description": "Non-mutating no-store POST requiring exact frontend Origin, the separate initial-password cookie and its matching page-memory marker. Recheck account/address binding, eligibility and the permission's exact 15-minute expiry. Do not extend either deadline. Owner authority, ordinary registration cookies or the marker alone cannot substitute. Password enrollment remains unavailable; a successful check is not sign-in or administrator authorization.",
+        "security": [{ "AdministratorInitialPasswordPermission": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["marker"],
+          "properties": { "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$" } }
+        } } } },
+        "responses": {
+          "200": { "description": "Verified address only, no secrets.", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["email"],
+            "properties": { "email": { "type": "string", "format": "email" } }
+          } } } },
+          "400": { "description": "Malformed marker or extra fields." },
+          "403": { "description": "Unavailable proof, changed browser permission, expired deadline or invalid browser request; no address returned." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Current readiness unavailable; do not continue." }
+        }
+      }
+    },
+    "/administrator-setup/test-inbox": {
+      "get": {
+        "operationId": "readAdministratorSyntheticInbox",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Developer-only simulated inbox; never deploy for real users." }],
+        "summary": "Read the separately protected process-local test inbox",
+        "description": "Only the isolated test server exposes this developer tool. Require the separate private X-Setup-Inbox-Code header, exact Host and permitted browser request metadata. Never put this code in a URL or frontend configuration. Messages contain synthetic example.test addresses and simulated fragment-link tokens. Restart clears only this inbox, not persisted verification state. No real email delivery or public inbox exists. All owner-service responses are no-store.",
+        "security": [{ "AdministratorTestInboxCode": [] }],
+        "responses": {
+          "200": { "description": "Simulated messages.", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["messages"],
+            "properties": { "messages": { "type": "array", "items": {
+              "type": "object", "additionalProperties": false, "required": ["email", "type", "token"],
+              "properties": {
+                "email": { "type": "string", "format": "email" }, "type": { "type": "string", "enum": ["verification"] },
+                "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+              }
+            } } }
+          } } } },
+          "403": { "description": "Missing/invalid separate test-inbox key or browser protections failed." },
+          "503": { "description": "Inbox unavailable." }
         }
       }
     },
@@ -423,6 +515,12 @@
     }
   },
   "components": {
+    "responses": {
+      "AdministratorTestRateLimit": {
+        "description": "Ten POST attempts per minute per test process across the owner-service routes, including readiness. Not production abuse protection.",
+        "headers": { "Retry-After": { "schema": { "type": "string", "enum": ["60"] } } }
+      }
+    },
     "parameters": {
       "AdministratorSetupOrigin": {
         "name": "Origin",
@@ -458,9 +556,24 @@
         "in": "cookie",
         "name": "__Host-ri-local-setup",
         "description": "Local-only initial-setup permission, not an authenticated session."
+      },
+      "AdministratorInitialPasswordPermission": {
+        "type": "apiKey", "in": "cookie", "name": "__Host-ri-admin-initial-password",
+        "description": "Distinct 15-minute Secure HttpOnly SameSite=Strict Path=/ initial-password-only permission bound to a page marker. Never sign-in, owner authority or an application grant."
+      },
+      "AdministratorTestInboxCode": {
+        "type": "apiKey", "in": "header", "name": "X-Setup-Inbox-Code",
+        "description": "Separate high-entropy private test-inbox code, never the one-time owner code or a real email credential."
       }
     },
     "schemas": {
+      "AdministratorEmailConfirmation": {
+        "type": "object", "additionalProperties": false, "required": ["token", "marker"],
+        "properties": {
+          "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "writeOnly": true, "description": "Synthetic email-link secret; fragment/page memory and explicit POST body only, never logs." },
+          "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Fresh per-page marker, not owner authorization or an authentication credential." }
+        }
+      },
       "LocalConfirmation": {
         "type": "object",
         "additionalProperties": false,

@@ -23,7 +23,7 @@ npm run test --workspace @myapps/platform-frontend
 
 ## Private owner-code setup checkpoint
 
-The approved first-administrator entry is web-based, using a privately provisioned one-time code, not a required owner-terminal authorization command. Only the owner-code entry/status portion is implemented. Email/password setup, authenticator enrollment, recovery-code enrollment, administrator completion and sign-in are **not connected**.
+The approved first-administrator entry is web-based, using a privately provisioned one-time code, not a required owner-terminal authorization command. Owner-code entry/status and persistent email verification are implemented for the designated synthetic account. Password setup, authenticator enrollment, recovery-code enrollment, administrator completion and sign-in are **not connected**.
 
 Follow the [backend provisioning instructions](../backend/README.md#owner-code-web-entry-isolated-sql-checkpoint), then run:
 
@@ -34,5 +34,9 @@ npm run administrator-setup:local --workspace @myapps/platform-frontend
 Open `http://127.0.0.1:4181/administrator-setup`. Enter only the disposable-test owner code copied privately from the backend file, never a password or production code. Do not share that file/code or include it in a URL/screenshot. The page is DEV-gated and excluded from production builds; ordinary development startup does not enable it. EN/ES and both existing themes are supported.
 
 The page confirms authorization only after a separate cookie-authenticated status request succeeds. If the browser rejects the `Secure` cookie on loopback HTTP, it reports a blocked state; there is no insecure-cookie fallback. Production requires HTTPS and verified deployment behavior. An expired/lost cookie or uncertain exchange can require private backend reauthorization; the page cannot issue a new code or reopen completed bootstrap.
+
+After authorization, request verification for the designated email. Requests are neutral and have a server-enforced 60-second wait. The separate, collapsed developer inbox requires `SETUP_ADMIN_INBOX_CODE` from the private backend `.env.setup-owner-inbox` file; it never sends real email. See the [persistent verification checkpoint](../backend/README.md#persistent-owner-email-verification-isolated-sql-checkpoint). Do not use the owner code as the inbox key or share screenshots of either code or link.
+
+Opening a simulated fragment link only displays confirmation and removes the fragment from the visible URL. Explicit confirmation verifies the persisted address and creates a separate 15-minute initial-password-only permission, not sign-in. A matching page-memory marker and returned Secure HttpOnly cookie must pass an independent readiness check before showing the address and Continue; Continue checks again. Links last 24 hours, while owner authority still ends at its original 30-minute deadline. No password enrollment is enabled. Reload loses the page marker, and persistent setup-email recovery is not connected yet.
 
 Loopback is a development constraint, not protection against other local processes/users. Cookies are not port-isolated; production needs a deliberately configured, protected origin rather than treating separate localhost ports as security boundaries.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { createPool, type RowDataPacket } from 'mysql2/promise'
 import { createMySqlAdministratorSetup, SetupPersistenceError } from './mysqlAdministratorSetup.js'
@@ -10,7 +10,7 @@ import {
 import { assertCurrentSchema, loadMigrations } from '../database/migrations.js'
 import { initializeMySqlSession } from '../database/mysqlSession.js'
 
-test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, async t => {
+test('isolated MySQL administrator setup transactions', { timeout: 180_000 }, async t => {
   const configuration = setupTestConfiguration(process.env)
   const { database, host, port, user, password } = configuration
   const pool = createPool({
@@ -40,6 +40,8 @@ test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, as
       'platform_identity_accounts', 'platform_identity_totp', 'platform_identity_recovery',
       'platform_identity_bootstrap', 'platform_identity_setup_events',
       'platform_identity_setup_owner_codes',
+      'platform_identity_email_verification_state', 'platform_identity_email_verification_links',
+      'platform_identity_initial_setup_permissions',
     ]
     await assertCurrentSchema({
       read: async (sql, values) => (await owner.execute<RowDataPacket[]>(sql, values))[0],
@@ -100,6 +102,62 @@ test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, as
         status: 'unchanged', accountId, expiresAt: 1_802_000,
       })
     })
+    await t.test('persistent email proof survives restart, expires exactly, rolls back with audit and confirms once across competing links', async () => {
+      const authority = await store.authorizeFromTrustedTerminal()
+      if (authority.status !== 'authorized') throw new Error('Expected fixture owner authority')
+      const issuedAt = clock
+      const first = await store.requestEmailVerification(authority.secret)
+      if (first.status !== 'issued') throw new Error('Expected first verification message')
+      await store.recordEmailDelivery(first.token, 'accepted')
+      assert.deepEqual(await store.requestEmailVerification(authority.secret), { status: 'pending' })
+      const [stored] = await owner.query<RowDataPacket[]>('SELECT verifier, delivery_state FROM platform_identity_email_verification_links')
+      assert.equal(stored.length, 1)
+      assert.deepEqual(stored[0]?.verifier, createHash('sha256').update(first.token).digest())
+      assert.equal(stored[0]?.delivery_state, 'accepted')
+      clock += 60_000
+      const second = await store.requestEmailVerification(authority.secret)
+      if (second.status !== 'issued') throw new Error('Expected resend after 60 seconds')
+      clock = issuedAt + 86_400_000
+      const marker = randomBytes(16).toString('hex')
+      const restarted = createMySqlAdministratorSetup(pool, () => clock)
+      assert.deepEqual(await restarted.confirmEmailVerification(first.token, marker), { status: 'rejected' })
+      const renewed = await restarted.authorizeFromTrustedTerminal()
+      if (renewed.status !== 'authorized') throw new Error('Expected fresh fixture owner authority')
+      const third = await restarted.requestEmailVerification(renewed.secret)
+      if (third.status !== 'issued') throw new Error('Expected new pending verification link')
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision, authority_expires_at FROM platform_identity_bootstrap')
+      await owner.execute(`INSERT INTO platform_identity_setup_events
+        (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
+        VALUES (?, ?, ?, 'email-verified', 'email-link', ?)`,
+      [collisionId, Number(before[0]?.revision) + 1, accountId, clock])
+      await assert.rejects(restarted.confirmEmailVerification(second.token, marker), error =>
+        error instanceof SetupPersistenceError && error.kind === 'unavailable')
+      const [pending] = await owner.execute<RowDataPacket[]>('SELECT email_verified_at FROM platform_identity_accounts WHERE id = ?', [accountId])
+      assert.equal(pending[0]?.email_verified_at, null)
+      const [unconsumed] = await owner.query<RowDataPacket[]>('SELECT consumed_at FROM platform_identity_email_verification_links')
+      assert.equal(unconsumed.every(row => row.consumed_at === null), true)
+      const [permissions] = await owner.query<RowDataPacket[]>('SELECT COUNT(*) AS count FROM platform_identity_initial_setup_permissions')
+      assert.equal(String(permissions[0]?.count), '0')
+      await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
+      const outcomes = await Promise.all([
+        restarted.confirmEmailVerification(second.token, marker), store.confirmEmailVerification(third.token, marker),
+      ])
+      assert.equal(outcomes.filter(result => result.status === 'confirmed').length, 1)
+      assert.equal(outcomes.filter(result => result.status === 'rejected').length, 1)
+      const success = outcomes.find(result => result.status === 'confirmed')
+      if (!success || success.status !== 'confirmed') throw new Error('Expected exactly one confirmed email')
+      assert.equal(success.expiresAt, clock + 900_000)
+      assert.deepEqual(await createMySqlAdministratorSetup(pool, () => clock).inspectInitialPasswordPermission(success.permission, marker), { email: ownerEmail })
+      assert.equal(await store.inspectInitialPasswordPermission(success.permission, randomBytes(16).toString('hex')), undefined)
+      const [after] = await owner.query<RowDataPacket[]>('SELECT authority_expires_at FROM platform_identity_bootstrap')
+      assert.equal(String(after[0]?.authority_expires_at), String(before[0]?.authority_expires_at))
+      const [account] = await owner.execute<RowDataPacket[]>('SELECT password_hash, platform_administrator_granted_at FROM platform_identity_accounts WHERE id = ?', [accountId])
+      assert.equal(account[0]?.password_hash, null)
+      assert.equal(account[0]?.platform_administrator_granted_at, null)
+      clock += 900_000
+      assert.equal(await store.inspectInitialPasswordPermission(success.permission, marker), undefined)
+      assert.deepEqual(await store.confirmEmailVerification(second.token, marker), { status: 'rejected' })
+    })
     await owner.execute(`UPDATE platform_identity_accounts SET given_names = 'Alex', first_last_name = 'Sample',
       email_verified_at = 1000, password_hash = ?, password_established_at = 1000 WHERE id = ?`,
     [Buffer.from('fictional-hash-only'), accountId])
@@ -110,7 +168,7 @@ test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, as
       (account_id, generation, verifier, issued_at) VALUES (?, 1, ?, 1000)`, [accountId, Buffer.alloc(32, 1)])
 
     await t.test('audit failure rolls back authority issuance', async () => {
-      const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision, authority_verifier FROM platform_identity_bootstrap')
       const revision = Number(before[0]?.revision)
       await owner.execute(`INSERT INTO platform_identity_setup_events
         (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
@@ -119,18 +177,18 @@ test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, as
         error instanceof SetupPersistenceError && error.kind === 'unavailable')
       const [rows] = await owner.query<RowDataPacket[]>('SELECT revision, authority_verifier FROM platform_identity_bootstrap')
       assert.equal(String(rows[0]?.revision), String(revision))
-      assert.equal(rows[0]?.authority_verifier, null)
+      assert.deepEqual(rows[0]?.authority_verifier, before[0]?.authority_verifier)
       await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
     })
 
     const issued = await store.authorizeFromTrustedTerminal()
     if (issued.status !== 'authorized') throw new Error('Fixture authorization rejected')
-    assert.equal(issued.expiresAt, 3_602_000)
+    assert.equal(issued.expiresAt, clock + 1_800_000)
     const [authority] = await owner.query<RowDataPacket[]>(
       'SELECT authority_issued_at, authority_expires_at FROM platform_identity_bootstrap',
     )
     assert.equal(String(authority[0]?.authority_issued_at), String(clock))
-    assert.equal(String(authority[0]?.authority_expires_at), '3602000')
+    assert.equal(String(authority[0]?.authority_expires_at), String(clock + 1_800_000))
     const proof = issued.secret
     await t.test('current server state requires saved-code acknowledgment', async () => {
       assert.deepEqual(await store.inspect(proof), { status: 'allowed', nextStep: 'acknowledgment' })
@@ -178,6 +236,9 @@ test('isolated MySQL administrator setup transactions', { timeout: 120_000 }, as
         try {
           await owner.execute('DELETE FROM platform_identity_setup_events WHERE account_id = ?', [accountId])
           await owner.execute('DELETE FROM platform_identity_setup_owner_codes WHERE account_id = ?', [accountId])
+          await owner.execute('DELETE FROM platform_identity_initial_setup_permissions WHERE account_id = ?', [accountId])
+          await owner.execute('DELETE FROM platform_identity_email_verification_links WHERE account_id = ?', [accountId])
+          await owner.execute('DELETE FROM platform_identity_email_verification_state WHERE account_id = ?', [accountId])
           await owner.execute(`UPDATE platform_identity_bootstrap SET account_id = NULL, revision = 0,
             authority_account_id = NULL, authority_verifier = NULL, authority_issued_at = NULL,
             authority_expires_at = NULL, completed_at = NULL

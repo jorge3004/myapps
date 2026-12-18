@@ -187,6 +187,20 @@ export function inspectInitialAdministratorSetup(
   return failure ?? { status: 'allowed', nextStep: nextStep(state) }
 }
 
+// Call only after validating the persisted, account-and-address-bound email proof.
+export function verifyInitialAdministratorEmail(state: AdministratorSetupState, now: number): SetupChange | SetupRejection {
+  assertTime(now)
+  const failure = checkAccount(state)
+  if (failure) return failure
+  if (!state.account || state.account.emailVerified || state.account.passwordEstablished) {
+    return { status: 'rejected', reason: 'account-unavailable' }
+  }
+  return {
+    status: 'changed', expectedRevision: state.revision,
+    state: { ...state, revision: nextRevision(state), account: { ...state.account, emailVerified: true } },
+  }
+}
+
 export function acknowledgeInitialAdministratorRecoveryCode(
   state: AdministratorSetupState,
   secret: string,

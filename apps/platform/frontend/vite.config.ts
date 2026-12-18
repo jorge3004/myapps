@@ -16,6 +16,9 @@ export default defineConfig({
       ...(process.env.OWNER_SETUP_DEV === 'enabled' ? {
         '/administrator-setup/owner-code/exchange': { target: 'http://127.0.0.1:4182', changeOrigin: true },
         '/administrator-setup/status': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/email-verification/': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/initial-password/readiness': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/test-inbox': { target: 'http://127.0.0.1:4182', changeOrigin: true },
       } : {}),
     },
   },

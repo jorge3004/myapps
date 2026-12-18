@@ -33,6 +33,10 @@ const catalog = [
   ] },
   { name: '002-setup-events.sql', tables: ['platform_identity_setup_events'] },
   { name: '003-owner-setup-codes.sql', tables: ['platform_identity_setup_owner_codes'] },
+  { name: '004-email-verification.sql', tables: [
+    'platform_identity_email_verification_state', 'platform_identity_email_verification_links',
+    'platform_identity_initial_setup_permissions',
+  ] },
 ] as const
 
 const historyTable = 'platform_schema_migrations'
