@@ -23,6 +23,11 @@ function verificationStore(store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCo
     requestInitialPasswordRestart: async () => { throw new Error('Unexpected setup restart request') },
     confirmInitialPasswordRestart: async () => { throw new Error('Unexpected setup restart confirmation') },
     establishInitialPassword: async () => { throw new Error('Unexpected password setup') },
+    beginAuthenticator: async () => { throw new Error('Unexpected authenticator setup') },
+    confirmAuthenticator: async () => { throw new Error('Unexpected authenticator confirmation') },
+    inspectRecoveryCode: async () => { throw new Error('Unexpected recovery-code status') },
+    issueRecoveryCode: async () => { throw new Error('Unexpected recovery-code issuance') },
+    acknowledge: async () => { throw new Error('Unexpected recovery-code acknowledgment') },
     ...store,
   }
 }
@@ -256,6 +261,10 @@ test('private owner-code file is generated once and refuses shared permissions o
   const first = await loadPrivateOwnerCode(path)
   assert.match(first, /^[a-f0-9]{64}$/)
   assert.equal(await loadPrivateOwnerCode(path), first)
+  const keyPath = pathToFileURL(join(directory, 'private-totp-key'))
+  await assert.rejects(loadPrivateOwnerCode(keyPath, 'SETUP_ADMIN_TOTP_KEY', { allowCreate: false }))
+  const key = await loadPrivateOwnerCode(keyPath, 'SETUP_ADMIN_TOTP_KEY')
+  assert.equal(await loadPrivateOwnerCode(keyPath, 'SETUP_ADMIN_TOTP_KEY', { allowCreate: false }), key)
   const inboxPath = pathToFileURL(join(directory, 'private-inbox'))
   assert.match(await loadPrivateOwnerCode(inboxPath, 'SETUP_ADMIN_INBOX_CODE'), /^[a-f0-9]{64}$/)
   await assert.rejects(loadPrivateOwnerCode(inboxPath), /Invalid private owner-code/)
@@ -265,4 +274,84 @@ test('private owner-code file is generated once and refuses shared permissions o
   const link = pathToFileURL(join(directory, 'linked-code'))
   await symlink(path, link)
   await assert.rejects(loadPrivateOwnerCode(link))
+})
+
+test('authenticator HTTP requires owner proof and exact bodies; QR is generated locally and confirmation returns no secret', async t => {
+  let begins = 0
+  let limited = false
+  const enrollmentId = 'c'.repeat(32)
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'authenticator' } },
+    async beginAuthenticator(value, restartId) {
+      assert.equal(value, proof); begins++
+      if (restartId) return { status: 'restart-required', enrollmentId }
+      return { status: 'pending', enrollmentId, expiresAt: Date.now() + 600_000,
+        uri: 'otpauth://totp/Rivera%20Ideas%20TEST:owner%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Rivera%20Ideas%20TEST',
+        manualKey: 'A'.repeat(32) }
+    },
+    async confirmAuthenticator(value, id, code) {
+      assert.equal(value, proof); assert.equal(id, enrollmentId); assert.equal(code, '012345')
+      return { status: limited ? 'limited' : 'verified' }
+    },
+  })
+
+  assert.equal((await http.post('authenticator/begin', {})).status, 403)
+  const cookie = `__Host-ri-admin-setup=${proof}`
+  assert.equal((await http.post('authenticator/begin', { extra: true }, cookie)).status, 400)
+  assert.equal(begins, 0)
+  const begin = await http.post('authenticator/begin', {}, cookie)
+  assert.equal(begin.status, 200)
+  const body = await begin.json()
+  assert.match(body.qrCode, /^data:image\/png;base64,/)
+  assert.equal('uri' in body, false)
+  assert.equal((await http.post('authenticator/restart', { enrollmentId }, cookie)).status, 409)
+  assert.equal((await http.post('authenticator/confirm', { enrollmentId, code: '012345', extra: true }, cookie)).status, 400)
+  const confirmed = await http.post('authenticator/confirm', { enrollmentId, code: '012345' }, cookie)
+  assert.equal(confirmed.status, 204)
+  assert.equal(await confirmed.text(), '')
+  assert.equal(confirmed.headers.get('set-cookie'), null)
+  limited = true
+  assert.equal((await http.post('authenticator/confirm', { enrollmentId, code: '012345' }, cookie)).status, 429)
+})
+
+test('recovery HTTP reads metadata only, requires owner and exact bodies, and acknowledgment accepts generation rather than code', async t => {
+    let issues = 0
+    let acknowledges = 0
+    const http = await fixture(t, {
+      async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+      async inspect() { return { status: 'allowed', nextStep: 'recovery-code' } },
+      async inspectRecoveryCode(value) {
+        assert.equal(value, proof)
+        return { status: 'allowed', generation: 1, saved: false }
+      },
+      async issueRecoveryCode(value, generation) {
+        assert.equal(value, proof); issues++
+        return generation === null ? { status: 'issued', generation: 1, code: `RI-TEST-${Array(5).fill('ABCDEF01').join('-')}` }
+          : { status: 'rejected', reason: 'recovery-code-changed' }
+      },
+      async acknowledge(value, generation) {
+        assert.equal(value, proof); assert.equal(generation, 1); acknowledges++
+        return { status: 'acknowledged' }
+      },
+    })
+    const cookie = `__Host-ri-admin-setup=${proof}`
+    assert.equal((await fetch(`${http.url}/administrator-setup/recovery-code/status`)).status, 403)
+    const metadata = await fetch(`${http.url}/administrator-setup/recovery-code/status`, { headers: { Cookie: cookie } })
+    assert.deepEqual(await metadata.json(), { generation: 1, saved: false })
+    assert.equal(issues, 0)
+    assert.equal((await http.post('recovery-code/issue', {})).status, 403)
+    assert.equal((await http.post('recovery-code/issue', { generation: 1 }, cookie)).status, 400)
+    const issued = await http.post('recovery-code/issue', {}, cookie)
+    assert.equal(issued.status, 200)
+    assert.equal(issued.headers.get('cache-control'), 'no-store')
+    assert.equal(issued.headers.get('set-cookie'), null)
+    assert.equal(issues, 1)
+    assert.equal((await http.post('recovery-code/replace', { generation: 1 }, cookie)).status, 409)
+    assert.equal((await http.post('recovery-code/acknowledge', { generation: 1, code: 'never-submit' }, cookie)).status, 400)
+    const saved = await http.post('recovery-code/acknowledge', { generation: 1 }, cookie)
+    assert.equal(saved.status, 204)
+    assert.equal(await saved.text(), '')
+    assert.equal(acknowledges, 1)
+    assert.equal((await fetch(`${http.url}/administrator-setup/recovery-code/issue`, { headers: { Cookie: cookie } })).status, 404)
 })

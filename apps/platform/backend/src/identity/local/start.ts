@@ -2,6 +2,7 @@ import { createPool, type RowDataPacket } from 'mysql2/promise'
 import { assertCurrentSchema, loadMigrations } from '../../database/migrations.js'
 import { initializeMySqlSession } from '../../database/mysqlSession.js'
 import { createMySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
+import { SetupAuthenticator } from '../setupAuthenticator.js'
 import {
   assertSetupTestConnection, setupDatabaseLockName, setupTestConfiguration, setupTestTransportOptions,
 } from '../mysqlSetupTestSafety.js'
@@ -24,9 +25,7 @@ async function main() {
     multipleStatements: false, supportBigNumbers: true, bigNumberStrings: true,
     ...await setupTestTransportOptions(configuration),
   })
-  const store = createMySqlAdministratorSetup(pool)
-  const inboxCode = await loadPrivateOwnerCode(new URL('../../../.env.setup-owner-inbox', import.meta.url), 'SETUP_ADMIN_INBOX_CODE')
-  const server = createOwnerSetupTestServer(store, process.env, inboxCode)
+  let server: ReturnType<typeof createOwnerSetupTestServer> | undefined
   const lockName = setupDatabaseLockName(database)
   let locked = false
   const owner = await pool.getConnection().catch(async () => {
@@ -35,7 +34,8 @@ async function main() {
   })
   async function close() {
     try {
-      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+      const activeServer = server
+      if (activeServer?.listening) await new Promise<void>((resolve, reject) => activeServer.close(error => error ? reject(error) : resolve()))
       if (locked) {
         const [rows] = await owner.query<RowDataPacket[]>('SELECT RELEASE_LOCK(?) AS released', [lockName])
         if (String(rows[0]?.released) !== '1') throw new Error('Owner setup database lock release was not confirmed')
@@ -53,15 +53,26 @@ async function main() {
     if (String(lock[0]?.acquired) !== '1') throw new Error('Another migration, SQL test or setup web server is using this test database')
     locked = true
     await assertCurrentSchema({ read: async (sql, values) => (await owner.execute<RowDataPacket[]>(sql, values))[0] }, await loadMigrations())
+    const [keyIds] = await owner.query<RowDataPacket[]>('SELECT DISTINCT encryption_key_id FROM platform_identity_totp')
+    const key = await loadPrivateOwnerCode(new URL('../../../.env.setup-authenticator-key', import.meta.url),
+      'SETUP_ADMIN_TOTP_KEY', { allowCreate: keyIds.length === 0 })
+    const authenticator = new SetupAuthenticator(Buffer.from(key, 'hex'))
+    if (keyIds.some(row => row.encryption_key_id !== authenticator.keyId)) {
+      throw new Error('Stored authenticator key differs; restore the original private key, never replace enrollment')
+    }
+    const store = createMySqlAdministratorSetup(pool, Date.now, undefined, authenticator)
+    const inboxCode = await loadPrivateOwnerCode(new URL('../../../.env.setup-owner-inbox', import.meta.url), 'SETUP_ADMIN_INBOX_CODE')
+    const webServer = createOwnerSetupTestServer(store, process.env, inboxCode)
+    server = webServer
     const code = await loadPrivateOwnerCode(new URL('../../../.env.setup-owner-code', import.meta.url))
     const provisioned = await store.provisionOwnerCode(email, code)
     console.log(provisioned.status === 'closed'
       ? 'Initial administrator setup is permanently closed; owner codes cannot reopen it.'
       : 'Open the private backend file .env.setup-owner-code in your editor. Do not share its value or put it in a URL. Restarting does not renew it.')
     await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(4182, '127.0.0.1', () => {
-        server.off('error', reject)
+      webServer.once('error', reject)
+      webServer.listen(4182, '127.0.0.1', () => {
+        webServer.off('error', reject)
         resolve()
       })
     })
@@ -75,7 +86,7 @@ async function main() {
         process.exitCode = 1
       })
     }
-    server.on('error', () => {
+    webServer.on('error', () => {
       console.error('Owner setup web server failed; stopping without reopening or renewing setup')
       process.exitCode = 1
       shutdown()
@@ -94,6 +105,6 @@ async function main() {
 }
 
 main().catch(() => {
-  console.error('Owner setup startup failed. Check test flags, synthetic owner email, schema:check, private file permissions and database access. No automatic migration or repair was performed.')
+  console.error('Owner setup startup failed. Check test flags, synthetic owner email, schema:check, private files and database access. If authenticator rows exist, restore the original .env.setup-authenticator-key; it is never regenerated automatically. No automatic migration or repair was performed.')
   process.exitCode = 1
 })

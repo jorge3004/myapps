@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { verify } from 'argon2'
 import { SyntheticSetupPasswords } from './local/setupPasswords.js'
+import { SetupAuthenticator, AuthenticatorProtectionError } from './setupAuthenticator.js'
 import { MySqlAdministratorSetup, SetupPersistenceError, type SetupSqlConnection } from './mysqlAdministratorSetup.js'
 import {
   assertRestrictedSetupTestGrants, setupTestConfiguration, setupTestConnectionFailure, setupTestTransportOptions,
@@ -11,7 +12,7 @@ import {
 const secret = 'a'.repeat(43)
 const accountId = '00000000-0000-4000-8000-000000000001'
 
-function fixture(passwords = new SyntheticSetupPasswords()) {
+function fixture(passwords = new SyntheticSetupPasswords(), authenticator?: SetupAuthenticator) {
   const rows: Record<string, Record<string, unknown>[]> = {
     platform_identity_bootstrap: [{
       account_id: accountId, revision: '1', completed_at: null,
@@ -73,7 +74,7 @@ function fixture(passwords = new SyntheticSetupPasswords()) {
   }
   return {
     rows, writes, calls, connection,
-    store: new MySqlAdministratorSetup(async () => connection, () => time, passwords),
+    store: new MySqlAdministratorSetup(async () => connection, () => time, passwords, authenticator),
     failAtWrite: (value: number) => { failWrite = value },
     conflictAtWrite: (value: number) => { conflictWrite = value },
     failCommit: () => { commitFails = true },
@@ -86,6 +87,191 @@ function fixture(passwords = new SyntheticSetupPasswords()) {
 function persistenceFailure(kind: SetupPersistenceError['kind']) {
   return (error: unknown) => error instanceof SetupPersistenceError && error.kind === kind
 }
+
+function pendingAuthenticator() {
+  const crypto = new SetupAuthenticator(Buffer.alloc(32, 7))
+  const f = fixture(undefined, crypto)
+  f.setTime(61_000)
+  Object.assign(f.rows.platform_identity_bootstrap?.[0] ?? {}, { authority_expires_at: 1_801_000 })
+  const id = 'c'.repeat(32)
+  const encrypted = crypto.create(accountId, id, 'owner@example.test')
+  const row = {
+    encrypted_secret: encrypted, encryption_key_id: crypto.keyId, verified_at: null, last_accepted_time_step: null,
+    enrollment_id: Buffer.from(id, 'hex'), enrollment_owner_verifier: createHash('sha256').update(secret).digest(),
+    enrollment_email_lookup: Buffer.from('owner@example.test'), enrollment_issued_at: 61_000,
+    enrollment_expires_at: 661_000, attempt_window_at: 61_000, failed_attempts: 0,
+  }
+  f.rows.platform_identity_totp = [row]
+  return { ...f, crypto, row, id, totp: crypto.open(encrypted, crypto.keyId, accountId, id, 'owner@example.test') }
+}
+
+test('authenticator envelopes authenticate key, account, enrollment and email; ciphertext never contains the seed', () => {
+  const f = pendingAuthenticator()
+  assert.equal(f.row.encrypted_secret.includes(f.totp.secret.base32), false)
+  for (const [keyId, account, id, email] of [
+    ['wrong-key', accountId, f.id, 'owner@example.test'],
+    [f.crypto.keyId, 'another-account', f.id, 'owner@example.test'],
+    [f.crypto.keyId, accountId, 'd'.repeat(32), 'owner@example.test'],
+    [f.crypto.keyId, accountId, f.id, 'other@example.test'],
+  ]) {
+    assert.throws(() => f.crypto.open(f.row.encrypted_secret, keyId ?? '', account ?? '', id ?? '', email ?? ''), AuthenticatorProtectionError)
+  }
+  const tampered = Buffer.from(f.row.encrypted_secret)
+  tampered[tampered.length - 1]! ^= 1
+  assert.throws(() => f.crypto.open(tampered, f.crypto.keyId, accountId, f.id, 'owner@example.test'), AuthenticatorProtectionError)
+  const wrongKey = new SetupAuthenticator(Buffer.alloc(32, 8))
+  assert.throws(() => wrongKey.open(f.row.encrypted_secret, wrongKey.keyId, accountId, f.id, 'owner@example.test'), AuthenticatorProtectionError)
+  const independent = f.crypto.create(accountId, f.id, 'owner@example.test')
+  assert.notDeepEqual(independent, f.row.encrypted_secret)
+  assert.equal(f.crypto.open(independent, f.crypto.keyId, accountId, f.id, 'owner@example.test').secret.base32 === f.totp.secret.base32, false)
+})
+
+test('recovery issuance commits only a verifier and generation, requires completed factors and never redisplays or replaces saved code', async () => {
+  const f = fixture()
+  f.rows.platform_identity_recovery = []
+  assert.deepEqual(await f.store.inspectRecoveryCode(secret), { status: 'allowed', generation: null, saved: false })
+  const issued = await f.store.issueRecoveryCode(secret, null)
+  if (issued.status !== 'issued') throw new Error('Expected recovery code')
+  assert.match(issued.code, /^RI-TEST-(?:[A-F0-9]{8}-){4}[A-F0-9]{8}$/)
+  assert.equal(issued.generation, 1)
+  assert.deepEqual(f.writes[0]?.values[1], createHash('sha256').update(issued.code).digest())
+  assert.equal(f.writes.some(write => write.values.includes(issued.code)), false)
+  assert.equal(f.writes[2]?.values.at(-1), 1)
+  const existing = fixture()
+  assert.deepEqual(await existing.store.issueRecoveryCode(secret, null), { status: 'rejected', reason: 'recovery-code-changed' })
+  const replaced = await existing.store.issueRecoveryCode(secret, 1)
+  assert.equal(replaced.status, 'issued')
+  assert.equal(existing.writes[0]?.sql.includes('saved_acknowledged_at = NULL'), true)
+  Object.assign(existing.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: '1000' })
+  assert.deepEqual(await existing.store.issueRecoveryCode(secret, 1), { status: 'rejected', reason: 'prerequisites-incomplete' })
+  for (const changed of ['factor', 'authority', 'generation'] as const) {
+    const invalid = fixture()
+    if (changed === 'factor') Object.assign(invalid.rows.platform_identity_totp?.[0] ?? {}, { verified_at: null })
+    if (changed === 'authority') invalid.afterRead(() => invalid.setTime(2_000))
+    assert.equal((await invalid.store.issueRecoveryCode(secret, changed === 'generation' ? 2 : 1)).status, 'rejected')
+    assert.equal(invalid.writes.length, 0)
+  }
+})
+
+test('recovery issuance and acknowledgment roll back every write; unknown commit releases no code and acknowledgment is idempotent', async () => {
+  for (let write = 1; write <= 3; write++) {
+    for (const operation of ['issue', 'acknowledge'] as const) {
+      const f = fixture()
+      f.failAtWrite(write)
+      await assert.rejects(operation === 'issue' ? f.store.issueRecoveryCode(secret, 1) : f.store.acknowledge(secret, 1),
+        persistenceFailure('unavailable'))
+      assert.deepEqual(f.calls.slice(-2), ['rollback', 'release'])
+    }
+  }
+  const unknown = fixture()
+  unknown.failCommit()
+  await assert.rejects(unknown.store.issueRecoveryCode(secret, 1), persistenceFailure('commit-unknown'))
+  assert.equal(unknown.calls.at(-1), 'destroy')
+  const saved = fixture()
+  Object.assign(saved.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: '1000' })
+  assert.deepEqual(await saved.store.acknowledge(secret, 1), { status: 'acknowledged' })
+  assert.equal(saved.writes.length, 0)
+  assert.deepEqual(await saved.store.acknowledge(secret, 2), { status: 'rejected', reason: 'recovery-code-changed' })
+})
+
+test('first authenticator start commits encrypted material and caps pending expiry by owner deadline', async () => {
+  const f = pendingAuthenticator()
+  f.rows.platform_identity_totp = []
+  Object.assign(f.rows.platform_identity_bootstrap?.[0] ?? {}, { authority_expires_at: 62_000 })
+  const result = await f.store.beginAuthenticator(secret)
+  if (result.status !== 'pending') throw new Error('Expected first enrollment')
+  assert.equal(result.expiresAt, 62_000)
+  assert.equal(f.writes.length, 3)
+  assert.ok(f.writes[0]?.sql.includes('INSERT INTO platform_identity_totp'))
+  assert.ok(f.writes[2]?.values.includes('authenticator-started'))
+  assert.equal(f.calls.at(-2), 'commit')
+  const blocked = pendingAuthenticator()
+  blocked.rows.platform_identity_totp = []
+  Object.assign(blocked.rows.platform_identity_accounts?.[0] ?? {}, { email_verified_at: null })
+  assert.deepEqual(await blocked.store.beginAuthenticator(secret), { status: 'rejected' })
+  assert.equal(blocked.writes.length, 0)
+})
+
+test('incorrect authenticator codes persist failures and a new minute resets the window without accepting replay', async () => {
+  const f = pendingAuthenticator()
+  const code = ['000000', '111111', '222222', '333333'].find(token => f.totp.validate({ token, timestamp: 61_000, window: 1 }) === null)
+  if (!code) throw new Error('No invalid fixture code')
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, code), { status: 'invalid-code' })
+  assert.deepEqual(f.writes[0]?.values.slice(0, 2), [1, 61_000])
+  f.writes.length = 0
+  f.row.failed_attempts = 5
+  f.setTime(120_999)
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, code), { status: 'limited' })
+  f.setTime(121_000)
+  const invalid = ['000000', '111111', '222222', '333333'].find(token => f.totp.validate({ token, timestamp: 121_000, window: 1 }) === null)
+  if (!invalid) throw new Error('No invalid later fixture code')
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, invalid), { status: 'invalid-code' })
+  assert.deepEqual(f.writes[0]?.values.slice(0, 2), [1, 121_000])
+})
+
+test('pending authenticator resumes without writes, expires exactly, and requires explicit matching-ID restart under current authority', async () => {
+  const f = pendingAuthenticator()
+  const resumed = await f.store.beginAuthenticator(secret)
+  if (resumed.status !== 'pending') throw new Error('Expected pending authenticator')
+  assert.equal(resumed.enrollmentId, f.id)
+  assert.equal(resumed.manualKey === f.totp.secret.base32, true)
+  assert.equal(f.writes.length, 0)
+  f.setTime(661_000)
+  assert.deepEqual(await f.store.beginAuthenticator(secret), { status: 'restart-required', enrollmentId: f.id })
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, f.totp.generate({ timestamp: 661_000 })), { status: 'rejected' })
+  assert.deepEqual(await f.store.beginAuthenticator(secret, 'd'.repeat(32)), { status: 'rejected' })
+  const restarted = await f.store.beginAuthenticator(secret, f.id)
+  if (restarted.status !== 'pending') throw new Error('Expected explicit restart')
+  assert.equal(restarted.manualKey === resumed.manualKey, false)
+  assert.equal(restarted.enrollmentId === f.id, false)
+  assert.equal(restarted.expiresAt, 1_261_000)
+  assert.equal(f.writes.length, 3)
+  const changedOwner = pendingAuthenticator()
+  Object.assign(changedOwner.row, { enrollment_owner_verifier: Buffer.alloc(32, 0) })
+  assert.equal((await changedOwner.store.beginAuthenticator(secret)).status, 'restart-required')
+})
+
+test('authenticator limits survive restart and confirmation rechecks ID, owner, email, replay and deadlines', async () => {
+  const f = pendingAuthenticator()
+  f.row.failed_attempts = 5
+  const code = f.totp.generate({ timestamp: 61_000 })
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, code), { status: 'limited' })
+  assert.equal((await f.store.beginAuthenticator(secret, f.id)).status, 'pending')
+  assert.equal(f.writes[0]?.sql.includes('failed_attempts ='), false)
+  f.writes.length = 0
+  f.setTime(121_000)
+  assert.deepEqual(await f.store.confirmAuthenticator(secret, f.id, f.totp.generate({ timestamp: 121_000 })), { status: 'verified' })
+  assert.equal(f.writes.length, 3)
+  assert.ok(f.writes[0]?.sql.includes('last_accepted_time_step = ?'))
+  for (const changed of ['owner', 'email', 'id', 'replay', 'authority-expiry'] as const) {
+    const invalid = pendingAuthenticator()
+    if (changed === 'owner') invalid.row.enrollment_owner_verifier = Buffer.alloc(32, 0)
+    if (changed === 'email') invalid.row.enrollment_email_lookup = Buffer.from('other@example.test')
+    if (changed === 'id') invalid.row.enrollment_id = Buffer.alloc(16, 0)
+    if (changed === 'replay') Object.assign(invalid.row, { last_accepted_time_step: 2 })
+    if (changed === 'authority-expiry') invalid.afterRead(() => invalid.setTime(1_801_000))
+    const result = await invalid.store.confirmAuthenticator(secret, invalid.id, invalid.totp.generate({ timestamp: 61_000 }))
+    assert.notEqual(result.status, 'verified', changed)
+    if (changed !== 'replay') assert.equal(invalid.writes.length, 0, changed)
+  }
+})
+
+test('authenticator write/audit failures roll back and unknown commit never publishes QR or successful verification', async () => {
+  for (let write = 1; write <= 3; write++) {
+    const f = pendingAuthenticator()
+    f.failAtWrite(write)
+    await assert.rejects(f.store.confirmAuthenticator(secret, f.id, f.totp.generate({ timestamp: 61_000 })), persistenceFailure('unavailable'))
+    assert.deepEqual(f.calls.slice(-2), ['rollback', 'release'])
+  }
+  const unknown = pendingAuthenticator()
+  unknown.failCommit()
+  await assert.rejects(unknown.store.beginAuthenticator(secret, unknown.id), persistenceFailure('commit-unknown'))
+  assert.equal(unknown.calls.at(-1), 'destroy')
+  const verified = pendingAuthenticator()
+  Object.assign(verified.row, { verified_at: 61_000 })
+  assert.deepEqual(await verified.store.beginAuthenticator(secret), { status: 'rejected' })
+  assert.deepEqual(await verified.store.confirmAuthenticator(secret, verified.id, '123456'), { status: 'rejected' })
+})
 
 const emailToken = 'v'.repeat(43)
 const marker = 'c'.repeat(32)

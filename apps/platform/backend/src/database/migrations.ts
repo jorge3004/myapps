@@ -40,6 +40,8 @@ const catalog = [
   { name: '005-initial-password-setup.sql', tables: [
     'platform_identity_setup_restart_state', 'platform_identity_setup_restart_links',
   ] },
+  { name: '006-authenticator-enrollment.sql', tables: [] },
+  { name: '007-recovery-code-issuance.sql', tables: [] },
 ] as const
 
 const historyTable = 'platform_schema_migrations'

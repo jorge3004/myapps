@@ -169,6 +169,7 @@ test.each([204, 403, 503, 422])('password submission %s binds the marker, clears
     status === 503 ? JSON.stringify({ error: 'Outcome unknown' }) : null, { status },
   ))
   if (status === 204) fetchMock.mockResolvedValueOnce(response({ nextStep: 'recovery-code' }))
+    .mockResolvedValueOnce(response({ generation: null, saved: false }))
   const user = await openPasswordForm(fetchMock)
   await user.type(screen.getByLabelText('Given name(s)'), 'Alex')
   await user.type(screen.getByLabelText('First last name'), 'Sample')
@@ -182,7 +183,8 @@ test.each([204, 403, 503, 422])('password submission %s binds the marker, clears
     await screen.findByRole('alert')
     expect(screen.queryByRole('heading', { name: 'Initial password saved' })).toBeNull()
   }
-  expect(fetchMock).toHaveBeenCalledTimes(status === 204 ? 6 : 5)
+  expect(fetchMock).toHaveBeenCalledTimes(status === 204 ? 7 : 5)
+  if (status === 204) expect(fetchMock.mock.calls[6]?.[0]).toBe('/administrator-setup/recovery-code/status')
   expect(fetchMock.mock.calls[4]?.[0]).toBe('/administrator-setup/initial-password/complete')
   const confirmation = JSON.parse(fetchMock.mock.calls[1]?.[1].body)
   expect(JSON.parse(fetchMock.mock.calls[4]?.[1].body)).toEqual({

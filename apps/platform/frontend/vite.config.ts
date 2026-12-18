@@ -19,6 +19,8 @@ export default defineConfig({
         '/administrator-setup/email-verification/': { target: 'http://127.0.0.1:4182', changeOrigin: true },
         '/administrator-setup/initial-password/': { target: 'http://127.0.0.1:4182', changeOrigin: true },
         '/administrator-setup/test-inbox': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/authenticator/': { target: 'http://127.0.0.1:4182', changeOrigin: true },
+        '/administrator-setup/recovery-code/': { target: 'http://127.0.0.1:4182', changeOrigin: true },
       } : {}),
     },
   },

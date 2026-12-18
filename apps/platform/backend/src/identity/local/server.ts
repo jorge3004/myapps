@@ -3,6 +3,7 @@ import { matchesCode, readJsonObject, respondJson } from '../../local/httpUtils.
 import { SimulatedVerificationInbox } from '../../registration/local/memoryAdapters.js'
 import { SetupPersistenceError, type MySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
 import { isSyntheticSetupInput } from './setupPasswords.js'
+import QRCode from 'qrcode'
 
 export const OWNER_SETUP_FRONTEND_ORIGIN = 'http://127.0.0.1:4181'
 const COOKIE = '__Host-ri-admin-setup'
@@ -13,9 +14,17 @@ const PASSWORD_READINESS = '/administrator-setup/initial-password/readiness'
 const PASSWORD_COMPLETE = '/administrator-setup/initial-password/complete'
 const RESTART_REQUEST = '/administrator-setup/initial-password/restart/request'
 const RESTART_CONFIRM = '/administrator-setup/initial-password/restart/confirm'
+const AUTHENTICATOR_BEGIN = '/administrator-setup/authenticator/begin'
+const AUTHENTICATOR_RESTART = '/administrator-setup/authenticator/restart'
+const AUTHENTICATOR_CONFIRM = '/administrator-setup/authenticator/confirm'
+const RECOVERY_STATUS = '/administrator-setup/recovery-code/status'
+const RECOVERY_ISSUE = '/administrator-setup/recovery-code/issue'
+const RECOVERY_REPLACE = '/administrator-setup/recovery-code/replace'
+const RECOVERY_ACKNOWLEDGE = '/administrator-setup/recovery-code/acknowledge'
 export type OwnerSetupStore = Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect' |
   'requestEmailVerification' | 'recordEmailDelivery' | 'confirmEmailVerification' | 'inspectInitialPasswordPermission' |
-  'requestInitialPasswordRestart' | 'confirmInitialPasswordRestart' | 'establishInitialPassword'>
+  'requestInitialPasswordRestart' | 'confirmInitialPasswordRestart' | 'establishInitialPassword' |
+  'beginAuthenticator' | 'confirmAuthenticator' | 'inspectRecoveryCode' | 'issueRecoveryCode' | 'acknowledge'>
 
 function setupCookie(header: string | undefined, name = COOKIE): string | undefined {
   const matches = (header ?? '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${name}=`))
@@ -59,9 +68,17 @@ export function createOwnerSetupTestServer(
         if (result?.status !== 'allowed') return respondJson(response, 403, { error: 'Setup unavailable' })
         return respondJson(response, 200, { nextStep: result.nextStep })
       }
+      if (request.method === 'GET' && request.url === RECOVERY_STATUS) {
+        const proof = setupCookie(request.headers.cookie)
+        const result = proof ? await store.inspectRecoveryCode(proof) : undefined
+        if (result?.status !== 'allowed') return respondJson(response, 403, { error: 'Setup unavailable' })
+        return respondJson(response, 200, { generation: result.generation, saved: result.saved })
+      }
       if (request.method !== 'POST' || !request.url ||
           !['/administrator-setup/owner-code/exchange', EMAIL_REQUEST, EMAIL_CONFIRM, PASSWORD_READINESS,
-            PASSWORD_COMPLETE, RESTART_REQUEST, RESTART_CONFIRM].includes(request.url)) {
+            PASSWORD_COMPLETE, RESTART_REQUEST, RESTART_CONFIRM,
+            AUTHENTICATOR_BEGIN, AUTHENTICATOR_RESTART, AUTHENTICATOR_CONFIRM,
+            RECOVERY_ISSUE, RECOVERY_REPLACE, RECOVERY_ACKNOWLEDGE].includes(request.url)) {
         return respondJson(response, 404, { error: 'Not found' })
       }
       if (request.headers.origin !== OWNER_SETUP_FRONTEND_ORIGIN) {
@@ -82,6 +99,58 @@ export function createOwnerSetupTestServer(
         return respondJson(response, 400, { error: 'Invalid request' })
       }
       const input = await readJsonObject(request)
+      if ([RECOVERY_ISSUE, RECOVERY_REPLACE, RECOVERY_ACKNOWLEDGE].includes(request.url)) {
+        const issuing = request.url === RECOVERY_ISSUE
+        if (!input || (issuing ? Object.keys(input).length !== 0
+          : Object.keys(input).length !== 1 || typeof input.generation !== 'number' ||
+            !Number.isSafeInteger(input.generation) || input.generation < 1)) {
+          return respondJson(response, 400, { error: 'Invalid recovery-code request; never submit the code itself' })
+        }
+        const proof = setupCookie(request.headers.cookie)
+        if (!proof) return respondJson(response, 403, { error: 'Setup unavailable' })
+        const generation = typeof input.generation === 'number' ? input.generation : null
+        const result = request.url === RECOVERY_ACKNOWLEDGE && generation !== null
+          ? await store.acknowledge(proof, generation) : await store.issueRecoveryCode(proof, generation)
+        if (result.status === 'rejected') {
+          return result.reason === 'recovery-code-changed' || result.reason === 'prerequisites-incomplete'
+            ? respondJson(response, 409, { error: 'Recovery code changed or prerequisites incomplete; check current status' })
+            : respondJson(response, 403, { error: 'Setup unavailable' })
+        }
+        if (result.status === 'issued') return respondJson(response, 200, { generation: result.generation, code: result.code })
+        response.writeHead(204)
+        return response.end()
+      }
+      if ([AUTHENTICATOR_BEGIN, AUTHENTICATOR_RESTART, AUTHENTICATOR_CONFIRM].includes(request.url)) {
+        const confirming = request.url === AUTHENTICATOR_CONFIRM
+        const starting = request.url === AUTHENTICATOR_BEGIN
+        if (!input || (starting ? Object.keys(input).length !== 0
+          : typeof input.enrollmentId !== 'string' || !/^[a-f0-9]{32}$/.test(input.enrollmentId) ||
+            Object.keys(input).length !== (confirming ? 2 : 1)) ||
+            (confirming && (typeof input.code !== 'string' || !/^\d{6}$/.test(input.code)))) {
+          return respondJson(response, 400, { error: 'Invalid authenticator request' })
+        }
+        const proof = setupCookie(request.headers.cookie)
+        if (!proof) return respondJson(response, 403, { error: 'Setup unavailable' })
+        if (confirming && typeof input.enrollmentId === 'string' && typeof input.code === 'string') {
+          const result = await store.confirmAuthenticator(proof, input.enrollmentId, input.code)
+          if (result.status === 'limited') {
+            response.setHeader('Retry-After', '60')
+            return respondJson(response, 429, { error: 'Wait at least one minute before trying another code' })
+          }
+          if (result.status !== 'verified') return respondJson(response, 400, { error: 'Authenticator confirmation unavailable' })
+          response.writeHead(204)
+          return response.end()
+        }
+        const result = await store.beginAuthenticator(proof, typeof input.enrollmentId === 'string' ? input.enrollmentId : undefined)
+        if (result.status === 'rejected') return respondJson(response, 403, { error: 'Setup unavailable' })
+        if (result.status === 'restart-required') return respondJson(response, 409, {
+          error: 'Explicit restart required; scan the replacement QR', enrollmentId: result.enrollmentId,
+        })
+        const qrCode = await QRCode.toDataURL(result.uri, { errorCorrectionLevel: 'M', width: 256, margin: 2 })
+        return respondJson(response, 200, {
+          enrollmentId: result.enrollmentId, expiresAt: result.expiresAt, manualKey: result.manualKey, qrCode,
+        })
+      }
       if (request.url === EMAIL_REQUEST || request.url === RESTART_REQUEST) {
         const restarting = request.url === RESTART_REQUEST
         if (!input || (restarting

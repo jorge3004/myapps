@@ -11,8 +11,10 @@ import { assertCurrentSchema, loadMigrations } from '../database/migrations.js'
 import { initializeMySqlSession } from '../database/mysqlSession.js'
 import { verify } from 'argon2'
 import { SyntheticSetupPasswords, type SyntheticSetupInput } from './local/setupPasswords.js'
+import { SetupAuthenticator } from './setupAuthenticator.js'
+import { Secret, TOTP } from 'otpauth'
 
-test('isolated MySQL administrator setup transactions', { timeout: 300_000 }, async t => {
+test('isolated MySQL administrator setup transactions', { timeout: 420_000 }, async t => {
   const configuration = setupTestConfiguration(process.env)
   const { database, host, port, user, password } = configuration
   const pool = createPool({
@@ -31,7 +33,9 @@ test('isolated MySQL administrator setup transactions', { timeout: 300_000 }, as
   const ownerEmail = `${accountId}@example.test`
   const collisionId = randomUUID()
   let clock = 1_500
-  const store = createMySqlAdministratorSetup(pool, () => clock)
+  let recoveryGeneration = 0
+  const authenticator = new SetupAuthenticator(randomBytes(32))
+  const store = createMySqlAdministratorSetup(pool, () => clock, undefined, authenticator)
   try {
     await initializeMySqlSession(owner)
     await assertSetupTestConnection(async sql => (await owner.query<RowDataPacket[]>(sql))[0], database)
@@ -265,11 +269,109 @@ test('isolated MySQL administrator setup transactions', { timeout: 300_000 }, as
       assert.deepEqual(await store.establishInitialPassword(authority.secret, confirmed.permission, marker, profile), { status: 'rejected' })
       assert.deepEqual(await store.inspect(authority.secret), { status: 'allowed', nextStep: 'authenticator' })
     })
-    await owner.execute(`INSERT INTO platform_identity_totp
-      (account_id, encrypted_secret, encryption_key_id, verified_at)
-      VALUES (?, ?, 'fictional-test-key', 1000)`, [accountId, Buffer.from('fictional-ciphertext-only')])
-    await owner.execute(`INSERT INTO platform_identity_recovery
-      (account_id, generation, verifier, issued_at) VALUES (?, 1, ?, 1000)`, [accountId, Buffer.alloc(32, 1)])
+    await t.test('protected authenticator resumes, expires, preserves limits across restart, rolls back audit and confirms once', async () => {
+      const authority = await store.authorizeFromTrustedTerminal()
+      if (authority.status !== 'authorized') throw new Error('Expected fixture owner authority')
+      const pending = await store.beginAuthenticator(authority.secret)
+      if (pending.status !== 'pending') throw new Error('Expected pending authenticator')
+      const restartedStore = createMySqlAdministratorSetup(pool, () => clock, undefined, authenticator)
+      const resumed = await restartedStore.beginAuthenticator(authority.secret)
+      if (resumed.status !== 'pending') throw new Error('Expected resumable authenticator')
+      assert.equal(resumed.enrollmentId, pending.enrollmentId)
+      assert.equal(resumed.manualKey === pending.manualKey, true)
+      assert.equal(resumed.expiresAt, pending.expiresAt)
+      const [stored] = await owner.query<RowDataPacket[]>('SELECT encrypted_secret FROM platform_identity_totp')
+      const encrypted: unknown = stored[0]?.encrypted_secret
+      assert.ok(Buffer.isBuffer(encrypted))
+      assert.equal(encrypted.includes(pending.manualKey), false)
+      clock = pending.expiresAt
+      assert.equal((await store.beginAuthenticator(authority.secret)).status, 'restart-required')
+      const replacement = await store.beginAuthenticator(authority.secret, pending.enrollmentId)
+      if (replacement.status !== 'pending') throw new Error('Expected replacement authenticator')
+      assert.equal(replacement.manualKey === pending.manualKey, false)
+      assert.deepEqual(await store.confirmAuthenticator(authority.secret, pending.enrollmentId, '000000'), { status: 'rejected' })
+      const totp = new TOTP({ secret: Secret.fromBase32(replacement.manualKey), algorithm: 'SHA1', digits: 6, period: 30 })
+      const badCode = ['000000', '111111', '222222', '333333'].find(token => totp.validate({ token, timestamp: clock, window: 1 }) === null)
+      if (!badCode) throw new Error('No invalid fixture code')
+      assert.deepEqual(await store.confirmAuthenticator(authority.secret, replacement.enrollmentId, badCode), { status: 'invalid-code' })
+      const next = await restartedStore.beginAuthenticator(authority.secret, replacement.enrollmentId)
+      if (next.status !== 'pending') throw new Error('Expected explicit second replacement')
+      const [attempts] = await owner.query<RowDataPacket[]>('SELECT failed_attempts FROM platform_identity_totp')
+      assert.equal(String(attempts[0]?.failed_attempts), '1')
+      const currentTotp = new TOTP({ secret: Secret.fromBase32(next.manualKey), algorithm: 'SHA1', digits: 6, period: 30 })
+      const code = currentTotp.generate({ timestamp: clock })
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      await owner.execute(`INSERT INTO platform_identity_setup_events
+        (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
+        VALUES (?, ?, ?, 'authenticator-verified', 'setup-authority', ?)`,
+      [collisionId, Number(before[0]?.revision) + 1, accountId, clock])
+      await assert.rejects(store.confirmAuthenticator(authority.secret, next.enrollmentId, code), error =>
+        error instanceof SetupPersistenceError && error.kind === 'unavailable')
+      const [rolledBack] = await owner.query<RowDataPacket[]>('SELECT verified_at, last_accepted_time_step FROM platform_identity_totp')
+      assert.equal(rolledBack[0]?.verified_at, null)
+      assert.equal(rolledBack[0]?.last_accepted_time_step, null)
+      await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
+      const results = await Promise.all([
+        store.confirmAuthenticator(authority.secret, next.enrollmentId, code),
+        restartedStore.confirmAuthenticator(authority.secret, next.enrollmentId, code),
+      ])
+      assert.equal(results.filter(result => result.status === 'verified').length, 1)
+      assert.equal(results.filter(result => result.status === 'rejected').length, 1)
+      assert.deepEqual(await store.beginAuthenticator(authority.secret), { status: 'rejected' })
+      assert.deepEqual(await store.inspect(authority.secret), { status: 'allowed', nextStep: 'recovery-code' })
+      const [after] = await owner.query<RowDataPacket[]>('SELECT authority_expires_at, completed_at FROM platform_identity_bootstrap')
+      assert.equal(String(after[0]?.authority_expires_at), String(authority.expiresAt))
+      assert.equal(after[0]?.completed_at, null)
+    })
+    await t.test('one verifier-only recovery code survives restart, replaces explicitly, rejects stale tabs and rolls back audit', async () => {
+      const authority = await store.authorizeFromTrustedTerminal()
+      if (authority.status !== 'authorized') throw new Error('Expected fixture owner authority')
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      await owner.execute(`INSERT INTO platform_identity_setup_events
+        (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
+        VALUES (?, ?, ?, 'recovery-code-issued', 'setup-authority', ?)`,
+      [collisionId, Number(before[0]?.revision) + 1, accountId, clock])
+      await assert.rejects(store.issueRecoveryCode(authority.secret, null), error =>
+        error instanceof SetupPersistenceError && error.kind === 'unavailable')
+      const [empty] = await owner.query<RowDataPacket[]>('SELECT COUNT(*) AS count FROM platform_identity_recovery')
+      assert.equal(String(empty[0]?.count), '0')
+      await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
+      const competing = await Promise.all([
+        store.issueRecoveryCode(authority.secret, null), store.issueRecoveryCode(authority.secret, null),
+      ])
+      assert.equal(competing.filter(result => result.status === 'issued').length, 1)
+      const issued = competing.find(result => result.status === 'issued')
+      if (!issued || issued.status !== 'issued') throw new Error('Expected issued recovery code')
+      const restarted = createMySqlAdministratorSetup(pool, () => clock, undefined, authenticator)
+      assert.deepEqual(await restarted.inspectRecoveryCode(authority.secret), { status: 'allowed', generation: 1, saved: false })
+      assert.deepEqual(await restarted.issueRecoveryCode(authority.secret, null),
+        { status: 'rejected', reason: 'recovery-code-changed' })
+      const replacements = await Promise.all([
+        store.issueRecoveryCode(authority.secret, 1), restarted.issueRecoveryCode(authority.secret, 1),
+      ])
+      assert.equal(replacements.filter(result => result.status === 'issued').length, 1)
+      const replacement = replacements.find(result => result.status === 'issued')
+      if (!replacement || replacement.status !== 'issued') throw new Error('Expected replacement recovery code')
+      recoveryGeneration = replacement.generation
+      assert.equal(replacement.code === issued.code, false)
+      const [stored] = await owner.query<RowDataPacket[]>('SELECT verifier, saved_acknowledged_at, consumed_at FROM platform_identity_recovery')
+      assert.deepEqual(stored[0]?.verifier, createHash('sha256').update(replacement.code).digest())
+      assert.notDeepEqual(stored[0]?.verifier, createHash('sha256').update(issued.code).digest())
+      assert.equal(stored[0]?.saved_acknowledged_at, null)
+      assert.equal(stored[0]?.consumed_at, null)
+      assert.deepEqual(await store.acknowledge(authority.secret, 1), { status: 'rejected', reason: 'recovery-code-changed' })
+      const [revision] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      await owner.execute(`INSERT INTO platform_identity_setup_events
+        (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
+        VALUES (?, ?, ?, 'recovery-code-saved', 'setup-authority', ?)`,
+      [collisionId, Number(revision[0]?.revision) + 1, accountId, clock])
+      await assert.rejects(store.acknowledge(authority.secret, recoveryGeneration), error =>
+        error instanceof SetupPersistenceError && error.kind === 'unavailable')
+      const [unacknowledged] = await owner.query<RowDataPacket[]>('SELECT saved_acknowledged_at FROM platform_identity_recovery')
+      assert.equal(unacknowledged[0]?.saved_acknowledged_at, null)
+      await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
+      assert.deepEqual(await store.inspect(authority.secret), { status: 'allowed', nextStep: 'acknowledgment' })
+    })
 
     await t.test('audit failure rolls back authority issuance', async () => {
       const [before] = await owner.query<RowDataPacket[]>('SELECT revision, authority_verifier FROM platform_identity_bootstrap')
@@ -297,15 +399,20 @@ test('isolated MySQL administrator setup transactions', { timeout: 300_000 }, as
     await t.test('current server state requires saved-code acknowledgment', async () => {
       assert.deepEqual(await store.inspect(proof), { status: 'allowed', nextStep: 'acknowledgment' })
       assert.deepEqual(await store.complete(proof), { status: 'rejected', reason: 'prerequisites-incomplete' })
-      assert.deepEqual(await store.acknowledge(proof, 1), { status: 'acknowledged' })
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      const acknowledgments = await Promise.all([store.acknowledge(proof, recoveryGeneration), store.acknowledge(proof, recoveryGeneration)])
+      assert.equal(acknowledgments.filter(result => result.status === 'acknowledged').length, 2)
+      const [after] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      assert.equal(Number(after[0]?.revision), Number(before[0]?.revision) + 1)
+      assert.deepEqual(await store.issueRecoveryCode(proof, recoveryGeneration), { status: 'rejected', reason: 'prerequisites-incomplete' })
     })
     await t.test('rotation invalidates stale acknowledgment and code generation', async () => {
-      await owner.execute(`UPDATE platform_identity_recovery SET generation = 2,
+      await owner.execute(`UPDATE platform_identity_recovery SET generation = ?,
         verifier = ?, issued_at = 1500, saved_acknowledged_at = NULL, replacement_required = 1
-        WHERE account_id = ?`, [Buffer.alloc(32, 2), accountId])
-      assert.deepEqual(await store.acknowledge(proof, 1), { status: 'rejected', reason: 'recovery-code-changed' })
+        WHERE account_id = ?`, [recoveryGeneration + 1, Buffer.alloc(32, 2), accountId])
+      assert.deepEqual(await store.acknowledge(proof, recoveryGeneration), { status: 'rejected', reason: 'recovery-code-changed' })
       assert.deepEqual(await store.complete(proof), { status: 'rejected', reason: 'prerequisites-incomplete' })
-      assert.deepEqual(await store.acknowledge(proof, 2), { status: 'acknowledged' })
+      assert.deepEqual(await store.acknowledge(proof, recoveryGeneration + 1), { status: 'acknowledged' })
     })
     await t.test('audit failure rolls back both completion and the administrator grant', async () => {
       const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')

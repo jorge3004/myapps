@@ -10,11 +10,14 @@ import {
   exchangeInitialAdministratorOwnerCode,
   inspectInitialAdministratorSetup,
   issueInitialAdministratorOwnerCode,
+  issueInitialAdministratorRecoveryCode,
+  planInitialAdministratorAuthenticator,
   verifyInitialAdministratorEmail,
   type AdministratorSetupState,
   type SetupOwnerCode,
 } from './administratorSetup.js'
 import { isSyntheticSetupInput, SyntheticSetupPasswords, type SyntheticSetupInput } from './local/setupPasswords.js'
+import { SetupAuthenticator } from './setupAuthenticator.js'
 
 type SqlValue = string | number | Buffer | null
 type SqlRow = Readonly<Record<string, unknown>>
@@ -212,7 +215,8 @@ async function recordEvent(
   connection: SetupSqlConnection,
   change: SetupChange,
   event: 'authority-issued' | 'recovery-code-saved' | 'setup-completed' | 'owner-code-issued' | 'owner-code-exchanged' |
-    'email-verified' | 'setup-link-confirmed' | 'password-established',
+    'email-verified' | 'setup-link-confirmed' | 'password-established' |
+    'authenticator-started' | 'authenticator-restarted' | 'authenticator-verified' | 'recovery-code-issued',
   now: number,
 ): Promise<void> {
   await writeOne(connection, `INSERT INTO platform_identity_setup_events
@@ -223,7 +227,7 @@ async function recordEvent(
       : event === 'owner-code-issued' ? 'owner-provisioning'
       : event === 'owner-code-exchanged' ? 'owner-code'
       : event === 'email-verified' || event === 'setup-link-confirmed' ? 'email-link' : 'setup-authority', now,
-    event === 'recovery-code-saved' ? change.state.recoveryCode?.generation ?? invalid() : null,
+    event === 'recovery-code-saved' || event === 'recovery-code-issued' ? change.state.recoveryCode?.generation ?? invalid() : null,
   ])
 }
 
@@ -232,6 +236,7 @@ export class MySqlAdministratorSetup {
     private readonly connect: () => Promise<SetupSqlConnection>,
     private readonly now: () => number = Date.now,
     private readonly passwords: SyntheticSetupPasswords = new SyntheticSetupPasswords(),
+    private readonly authenticator?: SetupAuthenticator,
   ) {}
 
   private async transaction<T>(work: (connection: SetupSqlConnection) => Promise<T>): Promise<T> {
@@ -470,6 +475,108 @@ export class MySqlAdministratorSetup {
     })
   }
 
+  async beginAuthenticator(secret: string, restartId?: string): Promise<
+    { status: 'pending'; enrollmentId: string; expiresAt: number; uri: string; manualKey: string } |
+    { status: 'restart-required'; enrollmentId: string } | { status: 'rejected' }
+  > {
+    const authenticator = this.authenticator
+    if (!authenticator) throw new SetupPersistenceError('unavailable')
+    if (restartId !== undefined && !MARKER.test(restartId)) return { status: 'rejected' }
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (planInitialAdministratorAuthenticator(state, secret, loadedAt, false).status !== 'changed' || !state.account) return { status: 'rejected' }
+      const { email, lookup } = await accountEmail(connection, state.account.id)
+      const row = optionalRow(await connection.read('SELECT * FROM platform_identity_totp WHERE account_id = ? FOR UPDATE', [state.account.id]))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      const change = planInitialAdministratorAuthenticator(state, secret, time, false)
+      if (change.status !== 'changed' || !state.authority) return { status: 'rejected' }
+      const ownerVerifier = Buffer.from(state.authority.verifier, 'hex')
+      if (row) {
+        const id = (binary(row.enrollment_id, 16) ?? invalid()).toString('hex')
+        const issuedAt = timestamp(row.enrollment_issued_at, time) ?? invalid()
+        const expiresAt = integer(row.enrollment_expires_at)
+        if (expiresAt <= issuedAt || expiresAt > issuedAt + 600_000) return invalid()
+        if (restartId === undefined) {
+          if (time >= expiresAt || !(binary(row.enrollment_owner_verifier, 32) ?? invalid()).equals(ownerVerifier) ||
+              !(binary(row.enrollment_email_lookup) ?? invalid()).equals(lookup)) return { status: 'restart-required', enrollmentId: id }
+          if (typeof row.encryption_key_id !== 'string') return invalid()
+          const totp = authenticator.open(binary(row.encrypted_secret) ?? invalid(), row.encryption_key_id, state.account.id, id, email)
+          return { status: 'pending', enrollmentId: id, expiresAt, uri: totp.toString(), manualKey: totp.secret.base32 }
+        }
+        if (restartId !== id) return { status: 'rejected' }
+      } else if (restartId !== undefined) return { status: 'rejected' }
+      const id = randomBytes(16).toString('hex')
+      const encrypted = authenticator.create(state.account.id, id, email)
+      const expiresAt = integer(Math.min(time + 600_000, state.authority.expiresAt))
+      if (row) {
+        await writeOne(connection, `UPDATE platform_identity_totp SET encrypted_secret = ?, encryption_key_id = ?,
+          enrollment_id = ?, enrollment_owner_verifier = ?, enrollment_email_lookup = ?, enrollment_issued_at = ?, enrollment_expires_at = ?
+          WHERE account_id = ? AND verified_at IS NULL AND enrollment_id = ?`, [
+          encrypted, authenticator.keyId, Buffer.from(id, 'hex'), ownerVerifier, lookup, time, expiresAt,
+          state.account.id, Buffer.from(restartId ?? invalid(), 'hex'),
+        ])
+      } else {
+        await writeOne(connection, `INSERT INTO platform_identity_totp
+          (account_id, encrypted_secret, encryption_key_id, enrollment_id, enrollment_owner_verifier,
+           enrollment_email_lookup, enrollment_issued_at, enrollment_expires_at, attempt_window_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [state.account.id, encrypted, authenticator.keyId, Buffer.from(id, 'hex'), ownerVerifier, lookup, time, expiresAt, time])
+      }
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, row ? 'authenticator-restarted' : 'authenticator-started', time)
+      const totp = authenticator.open(encrypted, authenticator.keyId, state.account.id, id, email)
+      return { status: 'pending', enrollmentId: id, expiresAt, uri: totp.toString(), manualKey: totp.secret.base32 }
+    })
+  }
+
+  async confirmAuthenticator(secret: string, enrollmentId: string, code: string): Promise<
+    { status: 'verified' | 'rejected' | 'invalid-code' | 'limited' }
+  > {
+    if (!MARKER.test(enrollmentId) || !/^\d{6}$/.test(code)) return { status: 'rejected' }
+    const authenticator = this.authenticator
+    if (!authenticator) throw new SetupPersistenceError('unavailable')
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (planInitialAdministratorAuthenticator(state, secret, loadedAt, true).status !== 'changed' || !state.account) return { status: 'rejected' }
+      const { email, lookup } = await accountEmail(connection, state.account.id)
+      const row = optionalRow(await connection.read('SELECT * FROM platform_identity_totp WHERE account_id = ? FOR UPDATE', [state.account.id]))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      const change = planInitialAdministratorAuthenticator(state, secret, time, true)
+      if (change.status !== 'changed' || !state.authority || !row ||
+          !(binary(row.enrollment_id, 16) ?? invalid()).equals(Buffer.from(enrollmentId, 'hex')) ||
+          !(binary(row.enrollment_owner_verifier, 32) ?? invalid()).equals(Buffer.from(state.authority.verifier, 'hex')) ||
+          !(binary(row.enrollment_email_lookup) ?? invalid()).equals(lookup)) return { status: 'rejected' }
+      const issuedAt = timestamp(row.enrollment_issued_at, time) ?? invalid()
+      const expiresAt = integer(row.enrollment_expires_at)
+      if (expiresAt <= issuedAt || expiresAt > issuedAt + 600_000) return invalid()
+      if (time >= expiresAt) return { status: 'rejected' }
+      const windowAt = timestamp(row.attempt_window_at, time) ?? invalid()
+      const previousAttempts = integer(row.failed_attempts)
+      if (previousAttempts > 5) return invalid()
+      const attempts = time - windowAt >= 60_000 ? 0 : previousAttempts
+      if (attempts >= 5) return { status: 'limited' }
+      if (typeof row.encryption_key_id !== 'string') return invalid()
+      const totp = authenticator.open(binary(row.encrypted_secret) ?? invalid(), row.encryption_key_id, state.account.id, enrollmentId, email)
+      const delta = totp.validate({ token: code, timestamp: time, window: 1 })
+      const step = delta === null ? null : Math.floor(time / 30_000) + delta
+      const lastStep = row.last_accepted_time_step === null ? null : integer(row.last_accepted_time_step)
+      if (step === null || step < 0 || (lastStep !== null && step <= lastStep)) {
+        await writeOne(connection, `UPDATE platform_identity_totp SET failed_attempts = ?, attempt_window_at = ?
+          WHERE account_id = ? AND enrollment_id = ? AND verified_at IS NULL`,
+        [attempts + 1, time - windowAt >= 60_000 ? time : windowAt, state.account.id, Buffer.from(enrollmentId, 'hex')])
+        return { status: 'invalid-code' }
+      }
+      await writeOne(connection, `UPDATE platform_identity_totp SET verified_at = ?, last_accepted_time_step = ?,
+        enrollment_owner_verifier = NULL WHERE account_id = ? AND enrollment_id = ? AND verified_at IS NULL`,
+      [time, step, state.account.id, Buffer.from(enrollmentId, 'hex')])
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, 'authenticator-verified', time)
+      return { status: 'verified' }
+    })
+  }
+
   // Private backend provisioning only. No HTTP operation may call this method.
   async provisionOwnerCode(email: string, secret: string): Promise<{
     status: 'provisioned' | 'unchanged'; accountId: string; expiresAt: number
@@ -555,11 +662,53 @@ export class MySqlAdministratorSetup {
     })
   }
 
+  async inspectRecoveryCode(secret: string): Promise<
+    { status: 'allowed'; generation: number | null; saved: boolean } | Rejection
+  > {
+    return this.transaction(async connection => {
+      const { state, time } = await loadState(connection, this.now)
+      const inspected = inspectInitialAdministratorSetup(state, secret, time)
+      if (inspected.status === 'rejected') return inspected
+      if (!['recovery-code', 'acknowledgment', 'completion'].includes(inspected.nextStep)) {
+        return { status: 'rejected', reason: 'prerequisites-incomplete' }
+      }
+      return { status: 'allowed', generation: state.recoveryCode?.generation ?? null,
+        saved: state.recoveryCode?.saved === true && !state.recoveryCode.replacementRequired }
+    })
+  }
+
+  async issueRecoveryCode(secret: string, generation: number | null): Promise<
+    { status: 'issued'; generation: number; code: string } | Rejection
+  > {
+    if (generation !== null && (!Number.isSafeInteger(generation) || generation < 1)) {
+      return { status: 'rejected', reason: 'recovery-code-changed' }
+    }
+    return this.transaction(async connection => {
+      const { state, time } = await loadState(connection, this.now)
+      const change = issueInitialAdministratorRecoveryCode(state, secret, generation, time)
+      if (change.status === 'rejected') return change
+      const nextGeneration = change.state.recoveryCode?.generation ?? invalid()
+      const values = [nextGeneration, createHash('sha256').update(change.code).digest(), time, state.account?.id ?? invalid()]
+      if (state.recoveryCode) {
+        await writeOne(connection, `UPDATE platform_identity_recovery SET generation = ?, verifier = ?, issued_at = ?,
+          consumed_at = NULL, saved_acknowledged_at = NULL, replacement_required = 0
+          WHERE account_id = ? AND generation = ?`, [...values, generation])
+      } else {
+        await writeOne(connection, `INSERT INTO platform_identity_recovery
+          (generation, verifier, issued_at, account_id) VALUES (?, ?, ?, ?)`, values)
+      }
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, 'recovery-code-issued', time)
+      return { status: 'issued', generation: nextGeneration, code: change.code }
+    })
+  }
+
   async acknowledge(secret: string, generation: number): Promise<{ status: 'acknowledged' } | Rejection> {
     return this.transaction(async connection => {
       const { state, time } = await loadState(connection, this.now)
       const change = acknowledgeInitialAdministratorRecoveryCode(state, secret, generation, time)
       if (change.status === 'rejected') return change
+      if (state.recoveryCode?.saved && !state.recoveryCode.replacementRequired) return { status: 'acknowledged' }
       await saveBootstrap(connection, change)
       await writeOne(connection, `UPDATE platform_identity_recovery
         SET saved_acknowledged_at = ?, replacement_required = 0
@@ -590,6 +739,7 @@ export class MySqlAdministratorSetup {
 
 export function createMySqlAdministratorSetup(
   pool: Pool, now: () => number = Date.now, passwords: SyntheticSetupPasswords = new SyntheticSetupPasswords(),
+  authenticator?: SetupAuthenticator,
 ): MySqlAdministratorSetup {
   return new MySqlAdministratorSetup(async () => {
     const connection = await pool.getConnection()
@@ -608,5 +758,5 @@ export function createMySqlAdministratorSetup(
       release: () => connection.release(),
       destroy: () => connection.destroy(),
     }
-  }, now, passwords)
+  }, now, passwords, authenticator)
 }

@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification, setup restart and fictional-data password enrollment have a separate isolated-MySQL test service; MFA/recovery-code enrollment, administrator acknowledgment/completion and sign-in remain unimplemented. No endpoint is ready for real users.",
+    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification, setup restart, fictional-data password/TOTP enrollment, one verifier-only recovery code and acknowledgment have a separate isolated-MySQL test service; administrator completion and sign-in remain unimplemented. No endpoint is ready for real users.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -29,7 +29,7 @@
     },
     {
       "name": "Administrator setup",
-      "description": "Private owner-code entry, persistent verification, setup restart and fictional-data Argon2id password enrollment exist only in the explicitly enabled isolated-MySQL test service. MFA/recovery-code enrollment, administrator completion and production deployment are not implemented."
+      "description": "Private owner-code entry, persistent verification, setup restart, fictional-data Argon2id password/TOTP enrollment and one recovery code with acknowledgment exist only in the explicitly enabled isolated-MySQL test service. Administrator completion, sign-in and production deployment are not implemented."
     }
   ],
   "paths": {
@@ -73,7 +73,7 @@
           { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test owner setup service, not the registration simulation." }
         ],
         "summary": "Read the authorized first-administrator setup step",
-        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Fictional profile/password enrollment advances to authenticator; production deployment, MFA/recovery-code enrollment and authentication remain unimplemented.",
+        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Fictional profile/password enrollment advances to authenticator; verified test TOTP advances to recovery-code; recovery issuance advances to acknowledgment, and acknowledgment advances to completion. Final HTTP completion, production deployment and sign-in remain unimplemented.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "responses": {
           "200": {
@@ -227,7 +227,7 @@
           }
         } } } },
         "responses": {
-          "204": { "description": "Initial password, profile, invalidations and audit committed. Read authorized status for the next missing step, normally the still-unimplemented authenticator enrollment. No sign-in or administrator role.", "headers": {
+          "204": { "description": "Initial password, profile, invalidations and audit committed. Read authorized status for the next missing step, normally test authenticator enrollment. No sign-in or administrator role.", "headers": {
             "Set-Cookie": { "description": "Clear __Host-ri-admin-initial-password with Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict.", "schema": { "type": "string" } }
           } },
           "400": { "description": "Malformed request, extra fields or values outside the fictional fixtures." },
@@ -238,6 +238,73 @@
             "type": "object", "additionalProperties": false, "required": ["error"],
             "properties": { "error": { "type": "string" }, "code": { "type": "string", "enum": ["password-check-unavailable", "hash-unavailable"] } }
           } } } }
+        }
+      }
+    },
+    "/administrator-setup/authenticator/begin": {
+      "post": {
+        "operationId": "beginAdministratorAuthenticatorEnrollment",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Explicitly start or resume pending test TOTP enrollment",
+        "description": "Require exact frontend Origin, JSON and current designated-owner cookie authority after verified email and established profile/password. Generate a random 160-bit seed, encrypted with AES-256-GCM and a separately protected local backend key; bind it to account, normalized email, random enrollment ID and original owner verifier. Commit the new encrypted seed, fixed deadline, revision and audit before returning private setup material. Generate the PNG QR locally, never through an external service. Standard SHA1 TOTP uses six digits and a 30-second period. The same still-unverified QR may be resumed only until min(start + 10 minutes, original owner deadline), under the same owner authority/email; resuming never extends expiry or changes the revision. Expiry or private reauthorization requires explicit matching-ID restart, never silent rotation. Already-verified enrollment never returns QR, key or URI again. GET/page opening does not start enrollment. This creates no recovery code, role, bootstrap completion or sign-in.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/AdministratorAuthenticatorPending" },
+          "400": { "description": "Malformed JSON or unexpected fields." },
+          "403": { "description": "Browser protections, owner authority or enrollment eligibility failed." },
+          "409": { "$ref": "#/components/responses/AdministratorAuthenticatorRestartRequired" },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or uncertain outcome, including QR rendering after commit. Check authorized status, then explicitly resume if still pending; never automatically replace the QR." }
+        }
+      }
+    },
+    "/administrator-setup/authenticator/restart": {
+      "post": {
+        "operationId": "restartAdministratorAuthenticatorEnrollment",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Explicitly replace an unverified pending QR",
+        "description": "Require the same protections/prerequisites as begin, current owner authority and the exact existing enrollment ID. A stale tab cannot replace a newer generation. Atomically replace only an unverified seed/ID, bind current owner/email, set a new deadline capped by current owner expiry, advance revision and audit. Preserve the account's persistent failed-attempt window/counter so QR replacement cannot reset limits. The previous QR/code is invalid; require rescanning. Never replace a verified authenticator, extend owner authority or grant a role/session. QR rendering occurs locally after confirmed commit.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["enrollmentId"],
+          "properties": { "enrollmentId": { "type": "string", "pattern": "^[a-f0-9]{32}$" } }
+        } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/AdministratorAuthenticatorPending" },
+          "400": { "description": "Malformed request, ID format or unexpected fields." },
+          "403": { "description": "Browser protections, owner authority, eligibility or expected generation failed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or uncertain outcome. Read authorized status, then explicitly resume to obtain the current pending QR without automatically replacing it again." }
+        }
+      }
+    },
+    "/administrator-setup/authenticator/confirm": {
+      "post": {
+        "operationId": "confirmAdministratorAuthenticatorEnrollment",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Cryptographically verify the current pending authenticator",
+        "description": "Lock current bootstrap/account/factor/recovery rows and recheck owner authority, eligibility, normalized email, enrollment ID, original owner verifier and exact deadline using fresh server time after final locks. Decrypt the protected seed and validate six-digit SHA1 TOTP with 30-second steps and at most one step of skew in either direction. Serialize a persistent account limit of five failed codes per 60-second window, retained across process/QR restart. Reject stale generations and any previously accepted step. Atomically persist verified_at, the accepted time step, invalidation of pending owner binding, revision and audit. Competing confirmations yield at most one success. Never return the seed/QR, create a recovery code, complete bootstrap, grant administration or sign in. After success or uncertainty, read authenticated status; do not automatically repeat confirmation. Future sign-in must respect the recorded accepted step.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["enrollmentId", "code"],
+          "properties": {
+            "enrollmentId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true, "description": "Preserve leading zeroes; never log, cache or store the submitted code." }
+          }
+        } } } },
+        "responses": {
+          "204": { "description": "Authenticator verification committed; no body or sign-in cookie. Read authorized status for the next missing step, normally recovery-code issuance." },
+          "400": { "description": "Malformed request, unexpected fields, wrong code or unavailable pending binding/deadline. Do not reveal which verification failed." },
+          "403": { "description": "Browser protections failed or owner cookie is missing/malformed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or unknown transaction outcome. Read authorized status, never automatically resubmit confirmation." }
         }
       }
     },
@@ -265,17 +332,84 @@
         }
       }
     },
+    "/administrator-setup/recovery-code/status": {
+      "get": {
+        "operationId": "inspectInitialAdministratorRecoveryCode",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Read protected recovery generation and saved acknowledgment, never the code",
+        "description": "Require current designated-owner cookie authority and completed profile/email/password/TOTP prerequisites. Read locked current state without issuing, replacing or redisplaying any secret. Return null generation before first issuance; otherwise return current generation and whether its saved acknowledgment is complete. This is the safe read after reload or an unknown transaction result. Lost display under valid authority requires explicit replacement, never automatic redisplay or rotation. Browser Host/Origin/fetch protections apply; GET does not mutate. Authority never renews.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "responses": {
+          "200": {
+            "description": "Authorized non-secret metadata only.",
+            "headers": { "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["generation", "saved"],
+              "properties": {
+                "generation": { "type": "integer", "nullable": true, "minimum": 1, "maximum": 9007199254740991 },
+                "saved": { "type": "boolean", "description": "Acknowledgment of the current code, not proof of storage." }
+              }
+            } } }
+          },
+          "403": { "description": "Owner authority, browser protections, account or prerequisites unavailable." },
+          "503": { "description": "Current state unavailable; block continuation." }
+        }
+      }
+    },
+    "/administrator-setup/recovery-code/issue": {
+      "post": {
+        "operationId": "issueInitialAdministratorRecoveryCode",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Explicitly issue one show-once test recovery code",
+        "description": "Require exact frontend Origin, empty JSON and current designated-owner cookie authority after completed profile, verified email, password and TOTP. Lock/recheck current bootstrap/account/factor/recovery state and exact owner deadline after locks. Generate 160 random bits, format as RI-TEST plus five uppercase eight-hex groups and store only its SHA-256 verifier, generation and issuance timestamp. There is no routine code expiry. Commit issuance, revision and non-secret generation-bound audit before releasing the plaintext code once. Never put the code in a URL, browser storage, logs or screenshots. Repeating issue after an existing generation returns conflict without revealing or replacing the code. Concurrent initial requests produce at most one issuance. This creates no role/session, bootstrap completion or recovery sign-in. Production consumption, replacement and verification remain separate work.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/AdministratorRecoveryCodeIssued" },
+          "400": { "description": "Malformed request or unexpected fields." },
+          "403": { "description": "Owner authority, browser protections or account unavailable." },
+          "409": { "description": "Code already issued or prerequisites incomplete. Read protected metadata; never retry automatically." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or unknown outcome; no code is returned. Read current metadata. If issuance committed but display was lost, explicitly replace the missing code." }
+        }
+      }
+    },
+    "/administrator-setup/recovery-code/replace": {
+      "post": {
+        "operationId": "replaceInitialAdministratorRecoveryCode",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Explicitly replace a missing, unacknowledged setup code",
+        "description": "Apply the same owner/Origin/JSON/prerequisite protections as issue. Require the exact current generation; stale tabs cannot replace newer codes. Replace only during unfinished initial setup before saved acknowledgment is complete, never after bootstrap closure or through established-administrator recovery. Atomically increment generation, invalidate the old verifier, clear prior consumed/saved/replacement state, save the new verifier and timestamp, advance revision and audit. Only one code is valid; the old one cannot be restored after interruption. Return the new plaintext once only after confirmed commit. Lost response requires a metadata read and another explicit replacement, never automatic retry or redisplay. Never renew owner authority, overwrite TOTP/password, grant administration or create a session.",
+        "security": [{ "AdministratorSetupAuthority": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["generation"],
+          "properties": { "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }
+        } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/AdministratorRecoveryCodeIssued" },
+          "400": { "description": "Malformed request, generation or unexpected fields." },
+          "403": { "description": "Owner authority, browser protections or account unavailable." },
+          "409": { "description": "Stale generation, already-saved code or incomplete prerequisites; read current metadata." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unknown/unavailable outcome. Read current metadata and never automatically replace again." }
+        }
+      }
+    },
     "/administrator-setup/recovery-code/acknowledge": {
       "post": {
         "operationId": "acknowledgeInitialAdministratorRecoveryCode",
         "tags": ["Administrator setup"],
-        "servers": [{ "url": "https://example.invalid", "description": "Unimplemented proposal, not part of the local registration service." }],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
         "summary": "Acknowledge saving the current initial recovery code",
-        "description": "Unimplemented HTTP contract. Recheck limited authority, designated account, verification/password/MFA prerequisites and the active recovery-code generation in a transaction. Record acknowledgment only for that generation. Never accept a pasted recovery code as storage proof. Acknowledgment is not proof of storage and does not create a session or finish setup. Exact Origin and authority-bound CSRF verification are required; token issuance and transport remain unimplemented.",
+        "description": "Implemented only for unfinished designated-owner test setup. Require exact frontend Origin, JSON and current owner cookie authority; recheck account, verified email/profile/password/TOTP, exact authority deadline and active unconsumed recovery generation under locks. The UI offers one saved-code checkbox and one explicit confirmation, not a pasted-code verification or multiple backup choices. Atomically record acknowledgment for that generation, clear replacement_required, advance revision and audit. Repeated confirmation of an already-saved same generation is idempotent without another audit/revision, but still requires current authority. Stale or changed generations fail. Acknowledgment is not proof of storage, does not consume the code, grant administration, complete bootstrap or create a session. Unknown response requires protected status reads rather than automatic replay. Production origin/CSRF deployment and final completion remain unimplemented.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "parameters": [
-          { "$ref": "#/components/parameters/AdministratorSetupOrigin" },
-          { "$ref": "#/components/parameters/AdministratorSetupCsrf" }
+          { "$ref": "#/components/parameters/AdministratorSetupOrigin" }
         ],
         "requestBody": {
           "required": true,
@@ -291,6 +425,7 @@
           "400": { "description": "Malformed request; do not accept secrets in the acknowledgment body." },
           "403": { "description": "Setup authority or browser request protections failed, or setup unavailable. Do not disclose account state." },
           "409": { "description": "Authorized request has incomplete prerequisites or the recovery code changed. Read current authorized state before continuing." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
           "503": { "description": "Outcome unavailable or unknown. Do not claim acknowledgment or blindly repeat the mutation." }
         }
       }
@@ -596,8 +731,43 @@
   },
   "components": {
     "responses": {
+      "AdministratorRecoveryCodeIssued": {
+        "description": "New current-generation code released once after confirmed commit. Save privately before acknowledgment; lost display cannot be restored.",
+        "headers": { "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["generation", "code"],
+          "properties": {
+            "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "code": { "type": "string", "readOnly": true, "pattern": "^RI-TEST-(?:[A-F0-9]{8}-){4}[A-F0-9]{8}$",
+              "description": "One private high-entropy test recovery code. Page memory/one-time display only; never log, cache, share or use for a real account." }
+          }
+        } } }
+      },
+      "AdministratorAuthenticatorPending": {
+        "description": "Current pending private setup material after confirmed commit; never log, cache, share or place in browser storage. No URI is returned. Display only in page memory.",
+        "headers": { "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["enrollmentId", "expiresAt", "manualKey", "qrCode"],
+          "properties": {
+            "enrollmentId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "expiresAt": { "type": "integer", "format": "int64", "minimum": 0, "description": "Fixed UTC Unix millisecond deadline; resuming does not extend it." },
+            "manualKey": { "type": "string", "pattern": "^[A-Z2-7]{32}$", "readOnly": true, "description": "Private Base32 setup seed for this fictional test entry only." },
+            "qrCode": { "type": "string", "pattern": "^data:image/png;base64,[A-Za-z0-9+/=]+$", "readOnly": true, "description": "Locally generated PNG data URL containing the same private enrollment seed." }
+          }
+        } } }
+      },
+      "AdministratorAuthenticatorRestartRequired": {
+        "description": "The pending generation expired or is bound to prior owner authority/email. No seed, URI or QR is returned. Require explicit restart with this ID.",
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["error", "enrollmentId"],
+          "properties": {
+            "error": { "type": "string", "enum": ["Explicit restart required; scan the replacement QR"] },
+            "enrollmentId": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
+          }
+        } } }
+      },
       "AdministratorTestRateLimit": {
-        "description": "Ten POST attempts per minute per test process across the owner-service routes, including readiness. Not production abuse protection.",
+        "description": "Ten POST attempts per minute per test process across the owner-service routes, including readiness; authenticator confirmation also enforces five failed codes per 60-second account window persisted in SQL across restarts. Not production abuse protection.",
         "headers": { "Retry-After": { "schema": { "type": "string", "enum": ["60"] } } }
       }
     },

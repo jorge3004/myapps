@@ -229,6 +229,49 @@ export function establishInitialAdministratorPassword(
   }
 }
 
+// The persistence caller must verify the protected pending TOTP secret and code before marking it verified.
+export function planInitialAdministratorAuthenticator(
+  state: AdministratorSetupState, secret: string, now: number, verified: boolean,
+): SetupChange | SetupRejection {
+  const failure = checkAuthority(state, secret, now)
+  if (failure) return failure
+  if (!state.account || nextStep(state) !== 'authenticator') {
+    return { status: 'rejected', reason: 'prerequisites-incomplete' }
+  }
+  return {
+    status: 'changed', expectedRevision: state.revision,
+    state: {
+      ...state, revision: nextRevision(state),
+      account: { ...state.account, authenticatorVerified: verified },
+    },
+  }
+}
+
+export function issueInitialAdministratorRecoveryCode(
+  state: AdministratorSetupState, secret: string, generation: number | null, now: number,
+): (SetupChange & { readonly code: string }) | SetupRejection {
+  const failure = checkAuthority(state, secret, now)
+  if (failure) return failure
+  const step = nextStep(state)
+  if (step !== 'recovery-code' && step !== 'acknowledgment') {
+    return { status: 'rejected', reason: 'prerequisites-incomplete' }
+  }
+  const current = state.recoveryCode
+  if (current ? generation !== current.generation : generation !== null) {
+    return { status: 'rejected', reason: 'recovery-code-changed' }
+  }
+  const nextGeneration = (current?.generation ?? 0) + 1
+  if (!Number.isSafeInteger(nextGeneration) || nextGeneration < 1) throw new Error('Invalid recovery-code generation')
+  const code = `RI-TEST-${randomBytes(20).toString('hex').toUpperCase().replace(/(.{8})(?=.)/g, '$1-')}`
+  return {
+    status: 'changed', expectedRevision: state.revision, code,
+    state: {
+      ...state, revision: nextRevision(state),
+      recoveryCode: { generation: nextGeneration, active: true, saved: false, replacementRequired: false },
+    },
+  }
+}
+
 export function acknowledgeInitialAdministratorRecoveryCode(
   state: AdministratorSetupState,
   secret: string,

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { PortalHeader } from './PortalHeader'
 import { OwnerEmailVerification } from './OwnerEmailVerification'
+import { OwnerAuthenticatorSetup } from './OwnerAuthenticatorSetup'
+import { OwnerRecoveryCode } from './OwnerRecoveryCode'
 import type { Language } from './messages'
 
 const steps = ['account', 'authenticator', 'recovery-code', 'acknowledgment', 'completion'] as const
@@ -12,7 +14,7 @@ const copy = {
     code: 'One-time owner code', submit: 'Authorize setup', checking: 'Checking setup...',
     ready: 'Owner authorization confirmed', progress: 'Next required step:',
     lifetime: 'Authorization ends 30 minutes after private provisioning. Opening this page does not renew it.',
-    blocked: 'Owner-code entry, email verification and fictional-data password setup use the database. Authenticator and recovery-code enrollment are not connected yet. No administrator access or sign-in has been created.',
+    blocked: 'Owner-code entry, email verification, fictional-data password setup, test authenticator and one recovery code use the database. Final completion and sign-in are not connected yet. No administrator access or sign-in has been created.',
     invalid: 'Enter the 64-character owner code from the private backend file.',
     rejected: 'Setup is unavailable. The code may be invalid, expired or already used, or setup may already be closed. Reauthorization must happen privately, not through this page.',
     failed: 'The result could not be confirmed. Check current setup status before submitting again.',
@@ -28,7 +30,7 @@ const copy = {
     code: 'Código de propietario de un solo uso', submit: 'Autorizar configuración', checking: 'Comprobando configuración...',
     ready: 'Autorización del propietario confirmada', progress: 'Siguiente paso requerido:',
     lifetime: 'La autorización termina 30 minutos después de su emisión privada. Abrir esta página no la renueva.',
-    blocked: 'La entrada del código, la verificación de correo y la contraseña ficticia usan la base de datos. El autenticador y el código de recuperación aún no están conectados. No se creó acceso de administrador ni una sesión de inicio.',
+    blocked: 'La entrada del código, el correo verificado, la contraseña ficticia, el autenticador y un código de recuperación de prueba usan la base de datos. El cierre final y el inicio de sesión aún no están conectados. No se creó acceso de administrador ni una sesión de inicio.',
     invalid: 'Ingresa el código de propietario de 64 caracteres del archivo privado del backend.',
     rejected: 'La configuración no está disponible. El código puede ser inválido, estar vencido o usado, o la configuración ya está cerrada. La reautorización debe hacerse en privado, no desde esta página.',
     failed: 'No se pudo confirmar el resultado. Comprueba el estado actual antes de volver a enviar.',
@@ -91,7 +93,7 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
     return () => window.removeEventListener('hashchange', captureLink)
   }, [])
 
-  async function checkStatus(requireCookie = false) {
+  const checkStatus = useCallback(async (requireCookie = false) => {
     try {
       const step = await fetchSetupStatus()
       setNextStep(step)
@@ -102,7 +104,9 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
     } finally {
       setBusy(false)
     }
-  }
+  }, [])
+
+  const refreshStatus = useCallback(() => { setBusy(true); void checkStatus() }, [checkStatus])
 
   useEffect(() => {
     window.history.replaceState(null, '', '/administrator-setup')
@@ -174,6 +178,9 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
           <OwnerEmailVerification key={link ? `${link.kind}:${link.token}` : 'request'}
             token={link?.token ?? null} kind={link?.kind ?? 'verification'} language={language} authorized={nextStep !== null}
             accountComplete={nextStep !== null && nextStep !== 'account'} onPasswordEstablished={() => { setBusy(true); void checkStatus() }} />
+          {nextStep === 'authenticator' && <OwnerAuthenticatorSetup language={language} onCheckStatus={refreshStatus} />}
+          {(nextStep === 'recovery-code' || nextStep === 'acknowledgment') &&
+            <OwnerRecoveryCode language={language} onCheckStatus={refreshStatus} />}
           {error && <p className="registration-error" role="alert">{t[error]}</p>}
           <button type="button" className="registration-link" disabled={busy} onClick={() => { setBusy(true); setError(''); void checkStatus() }}>{t.check}</button>
           <button type="button" className="registration-link" disabled={busy} onClick={onBack}>{t.back}</button>
