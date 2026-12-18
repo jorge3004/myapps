@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { loadPrivateOwnerCode } from './ownerCodeFile.js'
 import { createOwnerSetupTestServer, OWNER_SETUP_FRONTEND_ORIGIN, type OwnerSetupStore } from './server.js'
-import type { MySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
+import { SetupPersistenceError, type MySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
 import { SimulatedVerificationInbox } from '../../registration/local/memoryAdapters.js'
 
 const code = 'a'.repeat(64)
@@ -28,6 +28,7 @@ function verificationStore(store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCo
     inspectRecoveryCode: async () => { throw new Error('Unexpected recovery-code status') },
     issueRecoveryCode: async () => { throw new Error('Unexpected recovery-code issuance') },
     acknowledge: async () => { throw new Error('Unexpected recovery-code acknowledgment') },
+    complete: async () => { throw new Error('Unexpected completion') },
     ...store,
   }
 }
@@ -313,6 +314,84 @@ test('authenticator HTTP requires owner proof and exact bodies; QR is generated 
   assert.equal(confirmed.headers.get('set-cookie'), null)
   limited = true
   assert.equal((await http.post('authenticator/confirm', { enrollmentId, code: '012345' }, cookie)).status, 429)
+})
+
+test('final completion requires protected empty POST, waits for commit and clears both setup cookies without signing in', async t => {
+  let completions = 0
+  let release: (() => void) | undefined
+  let started: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const entered = new Promise<void>(resolve => { started = resolve })
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'completion' } },
+    async complete(value) {
+      assert.equal(value, proof); completions++; started?.()
+      await gate
+      return { status: 'completed', freshSignInRequired: true }
+    },
+  })
+  const cookie = `__Host-ri-admin-setup=${proof}`
+  assert.equal((await fetch(`${http.url}/administrator-setup/complete`, { headers: { Cookie: cookie } })).status, 404)
+  assert.equal((await http.post('complete', {})).status, 403)
+  assert.equal((await http.post('complete', { nextStep: 'completion' }, cookie)).status, 400)
+  assert.equal((await fetch(`${http.url}/administrator-setup/complete`, {
+    method: 'POST', headers: { Origin: 'https://untrusted.invalid', 'Content-Type': 'application/json', Cookie: cookie }, body: '{}',
+  })).status, 403)
+  assert.equal(completions, 0)
+  let settled = false
+  const pending = http.post('complete', {}, cookie).then(response => { settled = true; return response })
+  await entered
+  assert.equal(settled, false)
+  release?.()
+  const response = await pending
+  assert.equal(response.status, 204)
+  assert.equal(await response.text(), '')
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(response.headers.getSetCookie(), [
+    '__Host-ri-admin-setup=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict',
+    '__Host-ri-admin-initial-password=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict',
+  ])
+  assert.equal(completions, 1)
+})
+
+test('final completion rejects changed prerequisites and unavailable authority; uncertain commit never clears cookies or claims success', async t => {
+  t.mock.method(console, 'error', () => {})
+  let outcome: 'prerequisites-incomplete' | 'setup-closed' | 'commit-unknown' = 'prerequisites-incomplete'
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'completion' } },
+    async complete() {
+      if (outcome === 'commit-unknown') throw new SetupPersistenceError('commit-unknown')
+      return { status: 'rejected', reason: outcome }
+    },
+  })
+  const cookie = `__Host-ri-admin-setup=${proof}`
+  for (const [result, status] of [['prerequisites-incomplete', 409], ['setup-closed', 403], ['commit-unknown', 503]] as const) {
+    outcome = result
+    const response = await http.post('complete', {}, cookie)
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('set-cookie'), null)
+    const body = await response.text()
+    assert.equal(body.includes(proof), false)
+    assert.equal(body.includes('freshSignInRequired'), false)
+  }
+})
+
+test('final completion shares the POST limit and rejects excess requests before reaching persistence', async t => {
+  let completions = 0
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'completion' } },
+    async complete() { completions++; return { status: 'rejected', reason: 'prerequisites-incomplete' } },
+  })
+  const cookie = `__Host-ri-admin-setup=${proof}`
+  for (let attempt = 0; attempt < 10; attempt++) assert.equal((await http.post('complete', {}, cookie)).status, 409)
+  const response = await http.post('complete', {}, cookie)
+  assert.equal(response.status, 429)
+  assert.equal(response.headers.get('retry-after'), '60')
+  assert.equal(response.headers.get('set-cookie'), null)
+  assert.equal(completions, 10)
 })
 
 test('recovery HTTP reads metadata only, requires owner and exact bodies, and acknowledgment accepts generation rather than code', async t => {

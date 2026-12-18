@@ -76,7 +76,7 @@ async function main() {
         resolve()
       })
     })
-    console.log('Isolated owner-code checkpoint: http://127.0.0.1:4181/administrator-setup . Real credentials and administrator completion are not enabled.')
+    console.log('Isolated owner setup: http://127.0.0.1:4181/administrator-setup . Real credentials and sign-in are not enabled.')
     let closing = false
     const shutdown = () => {
       if (closing) return

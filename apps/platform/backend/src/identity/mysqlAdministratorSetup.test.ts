@@ -535,6 +535,32 @@ test('completion rejects unacknowledged code and commits account grant only with
   assert.ok(f.writes.some(write => write.sql.includes('platform_administrator_granted_at')))
 })
 
+test('completion rolls back every write, surfaces unknown commit, and rechecks expired authority or changed prerequisites', async () => {
+  for (let write = 1; write <= 3; write++) {
+    const f = fixture()
+    Object.assign(f.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: '1200' })
+    f.failAtWrite(write)
+    await assert.rejects(f.store.complete(secret), persistenceFailure('unavailable'))
+    assert.deepEqual(f.calls.slice(-2), ['rollback', 'release'])
+  }
+  const unknown = fixture()
+  Object.assign(unknown.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: '1200' })
+  unknown.failCommit()
+  await assert.rejects(unknown.store.complete(secret), persistenceFailure('commit-unknown'))
+  assert.equal(unknown.calls.at(-1), 'destroy')
+  for (const change of ['expiry', 'factor', 'code', 'account', 'closed'] as const) {
+    const f = fixture()
+    Object.assign(f.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: '1200' })
+    if (change === 'expiry') f.afterRead(() => f.setTime(2_000))
+    if (change === 'factor') Object.assign(f.rows.platform_identity_totp?.[0] ?? {}, { verified_at: null })
+    if (change === 'code') Object.assign(f.rows.platform_identity_recovery?.[0] ?? {}, { saved_acknowledged_at: null })
+    if (change === 'account') Object.assign(f.rows.platform_identity_accounts?.[0] ?? {}, { enabled: 0 })
+    if (change === 'closed') Object.assign(f.rows.platform_identity_bootstrap?.[0] ?? {}, { completed_at: '1200' })
+    assert.equal((await f.store.complete(secret)).status, 'rejected', change)
+    assert.equal(f.writes.length, 0, change)
+  }
+})
+
 test('write/audit failure rolls back and never releases newly generated proof as success', async () => {
   const f = fixture()
   f.failAtWrite(2)

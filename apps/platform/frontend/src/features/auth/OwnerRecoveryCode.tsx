@@ -14,7 +14,7 @@ const copy = {
     failed: 'The outcome could not be confirmed. Do not repeat automatically. Check current status before explicitly replacing a missing code or confirming again.',
     changed: 'The code changed or setup prerequisites are incomplete. Check current status; never acknowledge a previous code.',
     limited: 'Too many setup attempts. Wait at least one minute before trying manually.',
-    complete: 'Recovery-code acknowledgment is saved. Final setup and fresh sign-in are still not connected; no administrator access was granted.',
+    complete: 'Recovery-code acknowledgment is saved. Follow the current server-selected step for final completion. You are not signed in.',
   },
   es: {
     title: 'Guardar un código de recuperación de prueba',
@@ -28,7 +28,7 @@ const copy = {
     failed: 'No se pudo confirmar el resultado. No repitas automáticamente. Comprueba el estado actual antes de reemplazar explícitamente un código perdido o volver a confirmar.',
     changed: 'El código cambió o faltan requisitos de configuración. Comprueba el estado actual; nunca confirmes un código anterior.',
     limited: 'Demasiados intentos. Espera al menos un minuto antes de volver a intentar manualmente.',
-    complete: 'Se guardó la confirmación del código. El cierre final y el nuevo inicio de sesión aún no están conectados; no se concedió acceso de administrador.',
+    complete: 'Se guardó la confirmación del código. Sigue el paso actual del servidor para el cierre final. No has iniciado sesión.',
   },
 } as const
 const CODE = /^RI-TEST-(?:[A-F0-9]{8}-){4}[A-F0-9]{8}$/

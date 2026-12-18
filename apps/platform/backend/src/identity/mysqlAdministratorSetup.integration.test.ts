@@ -439,6 +439,18 @@ test('isolated MySQL administrator setup transactions', { timeout: 420_000 }, as
       const [rows] = await owner.query<RowDataPacket[]>('SELECT completed_at, authority_verifier FROM platform_identity_bootstrap')
       assert.equal(String(rows[0]?.completed_at), String(clock))
       assert.equal(rows[0]?.authority_verifier, null)
+      const restarted = createMySqlAdministratorSetup(pool, () => clock, undefined, authenticator)
+      assert.deepEqual(await restarted.inspect(proof), { status: 'rejected', reason: 'setup-closed' })
+      assert.deepEqual(await restarted.complete(proof), { status: 'rejected', reason: 'setup-closed' })
+      const [events] = await owner.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS count FROM platform_identity_setup_events WHERE event_type = 'setup-completed'",
+      )
+      assert.equal(String(events[0]?.count), '1')
+      await owner.execute('UPDATE platform_identity_accounts SET enabled = 0, platform_administrator_granted_at = NULL WHERE id = ?', [accountId])
+      assert.deepEqual(await restarted.authorizeFromTrustedTerminal(), { status: 'rejected', reason: 'setup-closed' })
+      assert.deepEqual(await restarted.provisionOwnerCode(ownerEmail, randomBytes(32).toString('hex')), { status: 'closed' })
+      const [closed] = await owner.query<RowDataPacket[]>('SELECT completed_at FROM platform_identity_bootstrap')
+      assert.equal(String(closed[0]?.completed_at), String(clock))
     })
   } finally {
     try {

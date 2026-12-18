@@ -21,10 +21,11 @@ const RECOVERY_STATUS = '/administrator-setup/recovery-code/status'
 const RECOVERY_ISSUE = '/administrator-setup/recovery-code/issue'
 const RECOVERY_REPLACE = '/administrator-setup/recovery-code/replace'
 const RECOVERY_ACKNOWLEDGE = '/administrator-setup/recovery-code/acknowledge'
+const COMPLETE = '/administrator-setup/complete'
 export type OwnerSetupStore = Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect' |
   'requestEmailVerification' | 'recordEmailDelivery' | 'confirmEmailVerification' | 'inspectInitialPasswordPermission' |
   'requestInitialPasswordRestart' | 'confirmInitialPasswordRestart' | 'establishInitialPassword' |
-  'beginAuthenticator' | 'confirmAuthenticator' | 'inspectRecoveryCode' | 'issueRecoveryCode' | 'acknowledge'>
+  'beginAuthenticator' | 'confirmAuthenticator' | 'inspectRecoveryCode' | 'issueRecoveryCode' | 'acknowledge' | 'complete'>
 
 function setupCookie(header: string | undefined, name = COOKIE): string | undefined {
   const matches = (header ?? '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${name}=`))
@@ -78,7 +79,7 @@ export function createOwnerSetupTestServer(
           !['/administrator-setup/owner-code/exchange', EMAIL_REQUEST, EMAIL_CONFIRM, PASSWORD_READINESS,
             PASSWORD_COMPLETE, RESTART_REQUEST, RESTART_CONFIRM,
             AUTHENTICATOR_BEGIN, AUTHENTICATOR_RESTART, AUTHENTICATOR_CONFIRM,
-            RECOVERY_ISSUE, RECOVERY_REPLACE, RECOVERY_ACKNOWLEDGE].includes(request.url)) {
+            RECOVERY_ISSUE, RECOVERY_REPLACE, RECOVERY_ACKNOWLEDGE, COMPLETE].includes(request.url)) {
         return respondJson(response, 404, { error: 'Not found' })
       }
       if (request.headers.origin !== OWNER_SETUP_FRONTEND_ORIGIN) {
@@ -99,6 +100,21 @@ export function createOwnerSetupTestServer(
         return respondJson(response, 400, { error: 'Invalid request' })
       }
       const input = await readJsonObject(request)
+      if (request.url === COMPLETE) {
+        if (!input || Object.keys(input).length !== 0) return respondJson(response, 400, { error: 'Use an empty completion request' })
+        const proof = setupCookie(request.headers.cookie)
+        if (!proof) return respondJson(response, 403, { error: 'Setup unavailable' })
+        const result = await store.complete(proof)
+        if (result.status === 'rejected') {
+          return result.reason === 'prerequisites-incomplete'
+            ? respondJson(response, 409, { error: 'Current setup prerequisites are incomplete; check status' })
+            : respondJson(response, 403, { error: 'Setup unavailable' })
+        }
+        response.writeHead(204, {
+          'Set-Cookie': [COOKIE, PASSWORD_COOKIE].map(name => `${name}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict`),
+        })
+        return response.end()
+      }
       if ([RECOVERY_ISSUE, RECOVERY_REPLACE, RECOVERY_ACKNOWLEDGE].includes(request.url)) {
         const issuing = request.url === RECOVERY_ISSUE
         if (!input || (issuing ? Object.keys(input).length !== 0

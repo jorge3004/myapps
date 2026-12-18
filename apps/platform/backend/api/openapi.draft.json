@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification, setup restart, fictional-data password/TOTP enrollment, one verifier-only recovery code and acknowledgment have a separate isolated-MySQL test service; administrator completion and sign-in remain unimplemented. No endpoint is ready for real users.",
+    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification, setup restart, fictional-data password/TOTP enrollment, one verifier-only recovery code, acknowledgment and permanent final completion have a separate isolated-MySQL test service. Sign-in remains unimplemented; completion never creates a session. No endpoint is ready for real users.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -29,7 +29,7 @@
     },
     {
       "name": "Administrator setup",
-      "description": "Private owner-code entry, persistent verification, setup restart, fictional-data Argon2id password/TOTP enrollment and one recovery code with acknowledgment exist only in the explicitly enabled isolated-MySQL test service. Administrator completion, sign-in and production deployment are not implemented."
+      "description": "Private owner-code entry, persistent verification, setup restart, fictional-data Argon2id password/TOTP enrollment, one recovery code with acknowledgment and permanent completion exist only in the explicitly enabled isolated-MySQL test service. Sign-in and production deployment are not implemented."
     }
   ],
   "paths": {
@@ -73,7 +73,7 @@
           { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test owner setup service, not the registration simulation." }
         ],
         "summary": "Read the authorized first-administrator setup step",
-        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Fictional profile/password enrollment advances to authenticator; verified test TOTP advances to recovery-code; recovery issuance advances to acknowledgment, and acknowledgment advances to completion. Final HTTP completion, production deployment and sign-in remain unimplemented.",
+        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Fictional profile/password enrollment advances to authenticator; verified test TOTP advances to recovery-code; issuance advances to acknowledgment, and acknowledgment advances to completion. Successful completion consumes authority and status subsequently returns generic 403, not public completion information. A 403 after an unknown completion result cannot prove success: block replay and verify privately. Production deployment and sign-in remain unimplemented.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "responses": {
           "200": {
@@ -406,7 +406,7 @@
         "tags": ["Administrator setup"],
         "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
         "summary": "Acknowledge saving the current initial recovery code",
-        "description": "Implemented only for unfinished designated-owner test setup. Require exact frontend Origin, JSON and current owner cookie authority; recheck account, verified email/profile/password/TOTP, exact authority deadline and active unconsumed recovery generation under locks. The UI offers one saved-code checkbox and one explicit confirmation, not a pasted-code verification or multiple backup choices. Atomically record acknowledgment for that generation, clear replacement_required, advance revision and audit. Repeated confirmation of an already-saved same generation is idempotent without another audit/revision, but still requires current authority. Stale or changed generations fail. Acknowledgment is not proof of storage, does not consume the code, grant administration, complete bootstrap or create a session. Unknown response requires protected status reads rather than automatic replay. Production origin/CSRF deployment and final completion remain unimplemented.",
+        "description": "Implemented only for unfinished designated-owner test setup. Require exact frontend Origin, JSON and current owner cookie authority; recheck account, verified email/profile/password/TOTP, exact authority deadline and active unconsumed recovery generation under locks. The UI offers one saved-code checkbox and one explicit confirmation, not a pasted-code verification or multiple backup choices. Atomically record acknowledgment for that generation, clear replacement_required, advance revision and audit. Repeated confirmation of an already-saved same generation is idempotent without another audit/revision, but still requires current authority. Stale or changed generations fail. Acknowledgment is not proof of storage, does not consume the code, grant administration, complete bootstrap or create a session. Unknown response requires protected status reads rather than automatic replay. Final completion is a separate explicit operation. Production origin/CSRF deployment remains unimplemented.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/AdministratorSetupOrigin" }
@@ -434,13 +434,12 @@
       "post": {
         "operationId": "completeInitialAdministratorSetup",
         "tags": ["Administrator setup"],
-        "servers": [{ "url": "https://example.invalid", "description": "Unimplemented proposal, not part of the local registration service." }],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Explicit isolated fictional-data test service only." }],
         "summary": "Complete first-administrator setup without signing in",
-        "description": "Unimplemented HTTP contract. Lock and recheck current setup/account/authority/factor/recovery rows, including acknowledgment of the active code. Atomically grant initial platform administration, close bootstrap, consume authority and record the security event. Return success only after confirmed commit. Do not establish a session or grant application/printer access; require fresh password-and-authenticator sign-in. Handle races and unknown commit outcomes explicitly. This is not established-administrator recovery.",
+        "description": "Implemented only in the explicitly enabled isolated-MySQL test service. Require exact frontend Origin http://127.0.0.1:4181, empty JSON and current designated-owner cookie authority. Lock/re-read bootstrap, account, TOTP and recovery in order; evaluate fresh server time after locks, exact original authority deadline, enabled designated account, completed profile, verified email, established password, verified TOTP and saved acknowledgment of the current active unconsumed recovery generation without replacement pending. Atomically grant only initial platform administration, permanently close bootstrap, clear every authority column, advance revision and record a non-secret setup-completed audit event. Return success only after confirmed commit and clear both owner setup cookies. Do not establish a session or grant application/printer access; require fresh password-and-authenticator sign-in, still unimplemented. Competing completions yield exactly one success. Old codes, stale cookies, restarts or administrator loss cannot reopen bootstrap. Known audit/write failures roll back grant and closure together; unknown commit outcomes return no success or cookie clearance and require a status read, never automatic replay. If status still confirms valid authority, follow its current step before a manual retry. If authority is unavailable, do not infer success or failure: privately verify the result before reauthorization. No public completion receipt or recovery bypass exists. This is not established-administrator recovery.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "parameters": [
-          { "$ref": "#/components/parameters/AdministratorSetupOrigin" },
-          { "$ref": "#/components/parameters/AdministratorSetupCsrf" }
+          { "$ref": "#/components/parameters/AdministratorSetupOrigin" }
         ],
         "requestBody": {
           "required": true,
@@ -449,11 +448,15 @@
         "responses": {
           "204": {
             "description": "Completion committed and setup authority ended. Fresh password-and-authenticator sign-in is required; no sign-in session is created.",
-            "headers": { "Set-Cookie": { "description": "Clear the proposed limited-setup cookie, not an authenticated-session cookie.", "schema": { "type": "string" } } }
+            "headers": {
+              "Set-Cookie": { "description": "Two headers clear __Host-ri-admin-setup and __Host-ri-admin-initial-password with Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict. No sign-in cookie is created.", "schema": { "type": "string" } },
+              "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } }
+            }
           },
           "400": { "description": "Malformed request." },
           "403": { "description": "Setup authority or browser request protections failed, or setup unavailable. Completed bootstrap cannot be reopened." },
-          "409": { "description": "Authorized setup has incomplete current prerequisites or a conflicting change; no success is claimed." },
+          "409": { "description": "Current setup prerequisites are incomplete; read authenticated current status and follow its missing step." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
           "503": { "description": "Outcome unavailable or unknown. Do not sign in, blindly retry, or claim completion; use a separately authorized status/recovery path." }
         }
       }

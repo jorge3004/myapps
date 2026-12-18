@@ -14,7 +14,14 @@ const copy = {
     code: 'One-time owner code', submit: 'Authorize setup', checking: 'Checking setup...',
     ready: 'Owner authorization confirmed', progress: 'Next required step:',
     lifetime: 'Authorization ends 30 minutes after private provisioning. Opening this page does not renew it.',
-    blocked: 'Owner-code entry, email verification, fictional-data password setup, test authenticator and one recovery code use the database. Final completion and sign-in are not connected yet. No administrator access or sign-in has been created.',
+    blocked: 'Owner-code entry, email verification, fictional-data password setup, test authenticator, recovery code and final completion use the test database. Sign-in and production deployment are not connected. Setup does not sign you in or grant application/printer access.',
+    finish: 'Complete initial administrator setup',
+    final: 'The server will recheck your account, verified email, password, authenticator and saved recovery code. Completion permanently closes initial setup and grants only the initial platform-administrator role. It cannot be reopened by old codes, restarts or administrator loss.',
+    finished: 'Initial administrator setup completed',
+    fresh: 'Test setup is permanently closed and setup authority has ended. You are not signed in. A fresh password-and-authenticator sign-in is required before administrator actions; sign-in is not connected yet.',
+    incomplete: 'Current setup prerequisites are incomplete. Follow the step returned by the server before attempting completion again.',
+    'completion-unknown': 'Completion was not confirmed. Current setup status is being checked without repeating the request. If authority is unavailable, setup may already be permanently closed: do not replay completion or old owner codes. Verify the result privately before arranging any reauthorization.',
+    'completion-unavailable': 'Completion is unavailable. Authority may have expired or setup may already be permanently closed. Do not retry old codes; check current status or verify privately.',
     invalid: 'Enter the 64-character owner code from the private backend file.',
     rejected: 'Setup is unavailable. The code may be invalid, expired or already used, or setup may already be closed. Reauthorization must happen privately, not through this page.',
     failed: 'The result could not be confirmed. Check current setup status before submitting again.',
@@ -30,7 +37,14 @@ const copy = {
     code: 'Código de propietario de un solo uso', submit: 'Autorizar configuración', checking: 'Comprobando configuración...',
     ready: 'Autorización del propietario confirmada', progress: 'Siguiente paso requerido:',
     lifetime: 'La autorización termina 30 minutos después de su emisión privada. Abrir esta página no la renueva.',
-    blocked: 'La entrada del código, el correo verificado, la contraseña ficticia, el autenticador y un código de recuperación de prueba usan la base de datos. El cierre final y el inicio de sesión aún no están conectados. No se creó acceso de administrador ni una sesión de inicio.',
+    blocked: 'La entrada del código, el correo verificado, la contraseña ficticia, el autenticador, la recuperación y el cierre final usan la base de prueba. El inicio de sesión y producción aún no están conectados. La configuración no inicia sesión ni concede acceso a aplicaciones o impresoras.',
+    finish: 'Completar configuración del primer administrador',
+    final: 'El servidor comprobará cuenta, correo verificado, contraseña, autenticador y código de recuperación guardado. El cierre es permanente y solo concede el rol inicial de administrador de plataforma. Los códigos anteriores, reinicios o pérdida del administrador no pueden reabrirlo.',
+    finished: 'Configuración inicial del administrador completada',
+    fresh: 'La configuración de prueba está cerrada permanentemente y terminó su autorización. No has iniciado sesión. Se requiere un nuevo inicio con contraseña y autenticador antes de acciones administrativas; el inicio aún no está conectado.',
+    incomplete: 'Faltan requisitos actuales de configuración. Sigue el paso indicado por el servidor antes de intentar completar de nuevo.',
+    'completion-unknown': 'No se confirmó el cierre. Se comprueba el estado actual sin repetir la solicitud. Si la autorización no está disponible, la configuración puede estar cerrada permanentemente: no repitas el cierre ni códigos anteriores. Verifica el resultado en privado antes de solicitar reautorización.',
+    'completion-unavailable': 'El cierre no está disponible. La autorización puede haber vencido o la configuración ya puede estar cerrada permanentemente. No repitas códigos anteriores; comprueba el estado o verifica en privado.',
     invalid: 'Ingresa el código de propietario de 64 caracteres del archivo privado del backend.',
     rejected: 'La configuración no está disponible. El código puede ser inválido, estar vencido o usado, o la configuración ya está cerrada. La reautorización debe hacerse en privado, no desde esta página.',
     failed: 'No se pudo confirmar el resultado. Comprueba el estado actual antes de volver a enviar.',
@@ -41,7 +55,8 @@ const copy = {
     'recovery-code': 'Emisión del código de recuperación', acknowledgment: 'Confirmación del código de recuperación', completion: 'Comprobaciones finales',
   },
 } as const
-type Failure = '' | 'invalid' | 'rejected' | 'failed' | 'cookie' | 'limited'
+type Failure = '' | 'invalid' | 'rejected' | 'failed' | 'cookie' | 'limited' |
+  'incomplete' | 'completion-unknown' | 'completion-unavailable'
 
 function currentLink(): { kind: 'verification' | 'setup'; token: string } | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1))
@@ -78,10 +93,12 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
   const [nextStep, setNextStep] = useState<Step | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState<Failure>('')
+  const [completed, setCompleted] = useState(false)
+  const [completionBlocked, setCompletionBlocked] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const t = copy[language]
   useEffect(() => { document.documentElement.lang = language }, [language])
-  useEffect(() => { heading.current?.focus() }, [nextStep])
+  useEffect(() => { heading.current?.focus() }, [nextStep, completed])
   useEffect(() => {
     const captureLink = () => {
       const next = currentLink()
@@ -97,10 +114,11 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
     try {
       const step = await fetchSetupStatus()
       setNextStep(step)
+      if (step) setCompletionBlocked(false)
       if (requireCookie && !step) setError('cookie')
     } catch {
       setNextStep(null)
-      setError('failed')
+      setError(previous => previous === 'completion-unknown' || previous === 'completion-unavailable' ? previous : 'failed')
     } finally {
       setBusy(false)
     }
@@ -151,17 +169,42 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
     }
   }
 
+  async function complete() {
+    if (busy || completed || completionBlocked || nextStep !== 'completion') return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/administrator-setup/complete', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15_000),
+      })
+      if (response.status === 204) {
+        setCompleted(true); setNextStep(null); setLink(null); setCode('')
+      } else if (response.status === 429) setError('limited')
+      else if (response.status === 409) { setError('incomplete'); await checkStatus() }
+      else {
+        setError(response.status === 403 ? 'completion-unavailable' : 'completion-unknown')
+        setCompletionBlocked(true); setNextStep(null)
+        await checkStatus()
+      }
+    } catch {
+      setError('completion-unknown'); setCompletionBlocked(true); setNextStep(null)
+      await checkStatus()
+    } finally { setBusy(false) }
+  }
+
   return (
     <div className="portal">
       <PortalHeader language={language} onLanguageChange={onLanguageChange} />
       <main className="portal-main">
         <article className="sign-in-card">
           <div className="sign-in-card__heading">
-            <h1 ref={heading} tabIndex={-1}>{nextStep ? t.ready : t.title}</h1>
+            <h1 ref={heading} tabIndex={-1}>{completed ? t.finished : nextStep ? t.ready : t.title}</h1>
             <p>{t.warning}</p>
-            <p>{t.lifetime}</p>
+            {!completed && <p>{t.lifetime}</p>}
           </div>
-          {nextStep ? <section role="status"><p>{t.progress} {t[nextStep]}.</p><p>{t.blocked}</p></section> : link === null && (
+          {completed ? <p role="status">{t.fresh}</p> : <>
+          {nextStep ? <section role="status"><p>{t.progress} {t[nextStep]}.</p><p>{t.blocked}</p></section> : !completionBlocked && link === null && (
             <form className="sign-in-form" onSubmit={event => { void submit(event) }} noValidate>
               <p>{t.intro}</p>
               <div className="field">
@@ -175,14 +218,22 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
               <button className="sign-in-button registration-submit" type="submit" disabled={busy}>{busy ? t.checking : t.submit}</button>
             </form>
           )}
-          <OwnerEmailVerification key={link ? `${link.kind}:${link.token}` : 'request'}
+          {!completionBlocked && <OwnerEmailVerification key={link ? `${link.kind}:${link.token}` : 'request'}
             token={link?.token ?? null} kind={link?.kind ?? 'verification'} language={language} authorized={nextStep !== null}
-            accountComplete={nextStep !== null && nextStep !== 'account'} onPasswordEstablished={() => { setBusy(true); void checkStatus() }} />
+            accountComplete={nextStep !== null && nextStep !== 'account'} onPasswordEstablished={() => { setBusy(true); void checkStatus() }} />}
           {nextStep === 'authenticator' && <OwnerAuthenticatorSetup language={language} onCheckStatus={refreshStatus} />}
           {(nextStep === 'recovery-code' || nextStep === 'acknowledgment') &&
             <OwnerRecoveryCode language={language} onCheckStatus={refreshStatus} />}
+          {nextStep === 'completion' && !completionBlocked && <section>
+            <p>{t.final}</p>
+            <button type="button" className="sign-in-button" disabled={busy} onClick={() => { void complete() }}>{t.finish}</button>
+          </section>}
           {error && <p className="registration-error" role="alert">{t[error]}</p>}
-          <button type="button" className="registration-link" disabled={busy} onClick={() => { setBusy(true); setError(''); void checkStatus() }}>{t.check}</button>
+          <button type="button" className="registration-link" disabled={busy} onClick={() => {
+            setBusy(true); setError(previous => previous === 'completion-unknown' || previous === 'completion-unavailable' ? previous : '')
+            void checkStatus()
+          }}>{t.check}</button>
+          </>}
           <button type="button" className="registration-link" disabled={busy} onClick={onBack}>{t.back}</button>
         </article>
       </main>
