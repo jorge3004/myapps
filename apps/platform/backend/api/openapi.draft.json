@@ -3,7 +3,7 @@
   "info": {
     "title": "Platform identity API - draft",
     "version": "0.0.0-draft",
-    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification and initial-password permission readiness have a separate isolated-MySQL test service; administrator password enrollment, acknowledgment/completion and sign-in remain unimplemented. No endpoint is ready for real users.",
+    "description": "Exploratory contract only. Independent registration, verification, initial-setup recovery, and setup completion have local-only synthetic-data simulations. Administrator owner-code entry, email verification, setup restart and fictional-data password enrollment have a separate isolated-MySQL test service; MFA/recovery-code enrollment, administrator acknowledgment/completion and sign-in remain unimplemented. No endpoint is ready for real users.",
     "contact": {
       "name": "Rivera Ideas"
     }
@@ -29,7 +29,7 @@
     },
     {
       "name": "Administrator setup",
-      "description": "Private owner-code entry, persistent email verification and limited permission readiness exist only in the explicitly enabled isolated-MySQL test service. Password/MFA/recovery enrollment, administrator completion and production deployment are not implemented."
+      "description": "Private owner-code entry, persistent verification, setup restart and fictional-data Argon2id password enrollment exist only in the explicitly enabled isolated-MySQL test service. MFA/recovery-code enrollment, administrator completion and production deployment are not implemented."
     }
   ],
   "paths": {
@@ -73,7 +73,7 @@
           { "url": "http://127.0.0.1:4182", "description": "Explicit isolated-test owner setup service, not the registration simulation." }
         ],
         "summary": "Read the authorized first-administrator setup step",
-        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Production deployment and remaining profile/password/MFA/recovery enrollment and authentication still require design and integration tests.",
+        "description": "Implemented only in the isolated-MySQL test service. Requires valid, unexpired limited setup-cookie authority bound to the designated account, not ordinary sign-in or email proof. The private owner-code provisioning deadline remains authoritative after exchange: browser activity does not extend it. Read current server state without modifying completed steps. Duplicate or malformed cookies, unexpected Host/Origin or cross-site browser requests fail closed. Never expose account or bootstrap status to an unauthorized caller. Fictional profile/password enrollment advances to authenticator; production deployment, MFA/recovery-code enrollment and authentication remain unimplemented.",
         "security": [{ "AdministratorSetupAuthority": [] }],
         "responses": {
           "200": {
@@ -121,7 +121,7 @@
         "tags": ["Administrator setup"],
         "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
         "summary": "Explicitly confirm a persisted email-verification link",
-        "description": "Only explicit confirmation submits the fragment token and a fresh page-memory marker. GET/opening the page never consumes or verifies a link. Require exact frontend Origin http://127.0.0.1:4181 and JSON; the email token proves only email ownership, so confirmation does not require or renew owner authority. Lock bootstrap/account before the link; recheck current account, address, eligibility and exact 24-hour expiry. Atomically verify email, consume all verification links, create a marker-bound 15-minute initial-password-only permission and record a revision-bound audit event. Return proof only after confirmed commit, in its distinct Secure HttpOnly cookie. No password, session, role, MFA, application or printer access is created. Future administrator password mutations must independently require valid owner authority as well as password permission. Lost/unknown outcomes must not cause automatic confirmation replay; persistent setup-email recovery is not implemented.",
+        "description": "Only explicit confirmation submits the fragment token and a fresh page-memory marker. GET/opening the page never consumes or verifies a link. Require exact frontend Origin http://127.0.0.1:4181 and JSON; the email token proves only email ownership, so confirmation does not require or renew owner authority. Lock bootstrap/account before the link; recheck current account, address, eligibility and exact 24-hour expiry. Atomically verify email, consume all verification links, create a marker-bound 15-minute initial-password-only permission and record a revision-bound audit event. Return proof only after confirmed commit, in its distinct Secure HttpOnly cookie. No password, session, role, MFA, application or printer access is created. Password mutations independently require valid owner authority as well as password permission. Lost/unknown outcomes must not cause automatic confirmation replay; use neutral setup-email recovery if needed.",
         "security": [],
         "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdministratorEmailConfirmation" } } } },
@@ -142,7 +142,7 @@
         "tags": ["Administrator setup"],
         "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
         "summary": "Check the distinct initial-password permission and page marker",
-        "description": "Non-mutating no-store POST requiring exact frontend Origin, the separate initial-password cookie and its matching page-memory marker. Recheck account/address binding, eligibility and the permission's exact 15-minute expiry. Do not extend either deadline. Owner authority, ordinary registration cookies or the marker alone cannot substitute. Password enrollment remains unavailable; a successful check is not sign-in or administrator authorization.",
+        "description": "Non-mutating no-store POST requiring exact frontend Origin, the separate initial-password cookie and its matching page-memory marker. Recheck account/address binding, eligibility and the permission's exact 15-minute expiry. Do not extend either deadline. Owner authority, ordinary registration cookies or the marker alone cannot substitute. Saving a password separately requires current owner authority and all final transactional rechecks; readiness is not sign-in or administrator authorization.",
         "security": [{ "AdministratorInitialPasswordPermission": [] }],
         "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
@@ -161,6 +161,86 @@
         }
       }
     },
+    "/administrator-setup/initial-password/restart/request": {
+      "post": {
+        "operationId": "requestAdministratorInitialPasswordRestart",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
+        "summary": "Neutrally request an email to resume unfinished initial setup",
+        "description": "Require exact frontend Origin and JSON, but not owner authority or a setup cookie. Accept only synthetic example.test addresses. For the eligible verified designated account without a password, persist a verifier-only 24-hour link and a 60-second cooldown, including suppressed requests. Preserve earlier unused links and permissions. Unknown, unverified, completed, disabled and throttled accounts receive the same neutral response. Simulated delivery occurs outside the transaction and accepted/failed status is persisted. Account-dependent timing and production abuse protection remain unresolved. Never renew owner authority, reset an existing password or claim real delivery.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["email"],
+          "properties": { "email": { "type": "string", "maxLength": 77, "pattern": "^[^\\s@]+@[Ee][Xx][Aa][Mm][Pp][Ll][Ee]\\.[Tt][Ee][Ss][Tt]$" } }
+        } } } },
+        "responses": {
+          "202": { "description": "Same neutral response regardless of eligibility or delivery outcome.", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["message"],
+            "properties": { "message": { "type": "string", "enum": ["If this account needs initial setup, a message may be available in the test inbox."] } }
+          } } } },
+          "400": { "description": "Malformed request, extra fields or a non-synthetic address." },
+          "403": { "description": "Browser protections failed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or uncertain outcome; do not claim delivery." }
+        }
+      }
+    },
+    "/administrator-setup/initial-password/restart/confirm": {
+      "post": {
+        "operationId": "confirmAdministratorInitialPasswordRestart",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated synthetic-data test service only." }],
+        "summary": "Explicitly confirm a setup restart link",
+        "description": "Opening or GET never consumes a link. Require exact frontend Origin, JSON, the link token and a fresh page-memory marker. Recheck current account/email, eligibility and exact 24-hour expiry under the common lock order. Atomically consume only this restart link, issue a marker-bound 15-minute password permission and audit the revision. Other valid links and permissions remain usable until successful password enrollment. Owner authority is neither required nor renewed. This cannot replace an established password or reopen bootstrap.",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdministratorEmailConfirmation" } } } },
+        "responses": {
+          "204": { "description": "Confirmation and audit committed. Check cookie readiness before continuing.", "headers": {
+            "Set-Cookie": { "description": "__Host-ri-admin-initial-password; Secure; HttpOnly; SameSite=Strict; Path=/; Expires at confirmation plus 15 minutes. Never owner authority or sign-in.", "schema": { "type": "string" } }
+          } },
+          "400": { "description": "Malformed, expired, used, ineligible or invalid link; no account disclosure." },
+          "403": { "description": "Browser protections failed." },
+          "429": { "$ref": "#/components/responses/AdministratorTestRateLimit" },
+          "503": { "description": "Unavailable or unknown outcome; never automatically replay confirmation." }
+        }
+      }
+    },
+    "/administrator-setup/initial-password/complete": {
+      "post": {
+        "operationId": "establishAdministratorInitialPassword",
+        "tags": ["Administrator setup"],
+        "servers": [{ "url": "http://127.0.0.1:4182", "description": "Isolated fictional-data test service only." }],
+        "summary": "Persist the fictional profile and initial Argon2id password",
+        "description": "Require exact frontend Origin, JSON, both distinct cookies and the permission's page-memory marker. Accept only Alex / Sample / optional Example and the documented fictional password; reject arbitrary real data server-side. The separate blocked fixture must fail the test-only check; this is not a production compromised-password list. Validate both authorizations before preparing Argon2id outside the database transaction, with unique salts, m=19456 KiB, t=2, p=1, 32-byte output and one active preparation per process without a queue. Then lock/recheck owner authority, permission/marker, both exact deadlines, account, verified email and absent password. Atomically save names/hash, invalidate all verification/setup links and permissions, advance revision and audit. Never overwrite an existing password, extend owner authority, grant a role or create a session. Production input policy, blocklist, deployment benchmarking, secure transport and authentication remain required.",
+        "security": [{ "AdministratorSetupAuthority": [], "AdministratorInitialPasswordPermission": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/AdministratorSetupOrigin" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["marker", "givenNames", "firstLastName", "secondLastName", "password"],
+          "properties": {
+            "marker": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "givenNames": { "type": "string", "enum": ["Alex"] },
+            "firstLastName": { "type": "string", "enum": ["Sample"] },
+            "secondLastName": { "type": "string", "enum": ["", "Example"] },
+            "password": { "type": "string", "writeOnly": true, "enum": ["local test password", "blocked test password"], "description": "Public fictional fixtures, never real credentials. The blocked fixture returns 422." }
+          }
+        } } } },
+        "responses": {
+          "204": { "description": "Initial password, profile, invalidations and audit committed. Read authorized status for the next missing step, normally the still-unimplemented authenticator enrollment. No sign-in or administrator role.", "headers": {
+            "Set-Cookie": { "description": "Clear __Host-ri-admin-initial-password with Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict.", "schema": { "type": "string" } }
+          } },
+          "400": { "description": "Malformed request, extra fields or values outside the fictional fixtures." },
+          "403": { "description": "Browser protections, owner authority, permission/marker, deadline or eligibility failed." },
+          "422": { "description": "Blocked test password; this attempt did not consume permission." },
+          "429": { "description": "Process request limit or password preparation busy. No automatic retry.", "headers": { "Retry-After": { "schema": { "type": "string", "enum": ["60"] } } } },
+          "503": { "description": "A code of password-check-unavailable or hash-unavailable identifies failure before the write transaction; this request did not consume permission and a manual retry may be possible. Without that code, the transaction outcome may be unknown: never automatically resubmit.", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["error"],
+            "properties": { "error": { "type": "string" }, "code": { "type": "string", "enum": ["password-check-unavailable", "hash-unavailable"] } }
+          } } } }
+        }
+      }
+    },
     "/administrator-setup/test-inbox": {
       "get": {
         "operationId": "readAdministratorSyntheticInbox",
@@ -175,7 +255,7 @@
             "properties": { "messages": { "type": "array", "items": {
               "type": "object", "additionalProperties": false, "required": ["email", "type", "token"],
               "properties": {
-                "email": { "type": "string", "format": "email" }, "type": { "type": "string", "enum": ["verification"] },
+                "email": { "type": "string", "format": "email" }, "type": { "type": "string", "enum": ["verification", "setup"] },
                 "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
               }
             } } }

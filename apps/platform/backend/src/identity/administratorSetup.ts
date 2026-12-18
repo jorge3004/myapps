@@ -201,6 +201,34 @@ export function verifyInitialAdministratorEmail(state: AdministratorSetupState, 
   }
 }
 
+// Call only after validating the persisted account-and-address-bound restart link.
+export function confirmInitialAdministratorSetupRestart(state: AdministratorSetupState, now: number): SetupChange | SetupRejection {
+  assertTime(now)
+  const failure = checkAccount(state)
+  if (failure) return failure
+  if (!state.account?.emailVerified || state.account.passwordEstablished) {
+    return { status: 'rejected', reason: 'account-unavailable' }
+  }
+  return {
+    status: 'changed', expectedRevision: state.revision,
+    state: { ...state, revision: nextRevision(state) },
+  }
+}
+
+// Call only after validating the persisted permission and preparing the password outside the transaction.
+export function establishInitialAdministratorPassword(
+  state: AdministratorSetupState, secret: string, now: number,
+): SetupChange | SetupRejection {
+  const failure = checkAuthority(state, secret, now)
+  if (failure) return failure
+  const change = confirmInitialAdministratorSetupRestart(state, now)
+  if (change.status !== 'changed' || !change.state.account) return change
+  return {
+    ...change,
+    state: { ...change.state, account: { ...change.state.account, profileComplete: true, passwordEstablished: true } },
+  }
+}
+
 export function acknowledgeInitialAdministratorRecoveryCode(
   state: AdministratorSetupState,
   secret: string,

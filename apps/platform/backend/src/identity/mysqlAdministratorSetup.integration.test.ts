@@ -9,8 +9,10 @@ import {
 } from './mysqlSetupTestSafety.js'
 import { assertCurrentSchema, loadMigrations } from '../database/migrations.js'
 import { initializeMySqlSession } from '../database/mysqlSession.js'
+import { verify } from 'argon2'
+import { SyntheticSetupPasswords, type SyntheticSetupInput } from './local/setupPasswords.js'
 
-test('isolated MySQL administrator setup transactions', { timeout: 180_000 }, async t => {
+test('isolated MySQL administrator setup transactions', { timeout: 300_000 }, async t => {
   const configuration = setupTestConfiguration(process.env)
   const { database, host, port, user, password } = configuration
   const pool = createPool({
@@ -42,6 +44,7 @@ test('isolated MySQL administrator setup transactions', { timeout: 180_000 }, as
       'platform_identity_setup_owner_codes',
       'platform_identity_email_verification_state', 'platform_identity_email_verification_links',
       'platform_identity_initial_setup_permissions',
+      'platform_identity_setup_restart_state', 'platform_identity_setup_restart_links',
     ]
     await assertCurrentSchema({
       read: async (sql, values) => (await owner.execute<RowDataPacket[]>(sql, values))[0],
@@ -158,9 +161,110 @@ test('isolated MySQL administrator setup transactions', { timeout: 180_000 }, as
       assert.equal(await store.inspectInitialPasswordPermission(success.permission, marker), undefined)
       assert.deepEqual(await store.confirmEmailVerification(second.token, marker), { status: 'rejected' })
     })
-    await owner.execute(`UPDATE platform_identity_accounts SET given_names = 'Alex', first_last_name = 'Sample',
-      email_verified_at = 1000, password_hash = ?, password_established_at = 1000 WHERE id = ?`,
-    [Buffer.from('fictional-hash-only'), accountId])
+    await t.test('restart links survive restart, retain older proof, enforce exact expiry and confirm independently without owner renewal', async () => {
+      assert.deepEqual(await store.requestInitialPasswordRestart('unknown@example.test'), { status: 'pending' })
+      const first = await store.requestInitialPasswordRestart(ownerEmail)
+      if (first.status !== 'issued') throw new Error('Expected setup restart')
+      await store.recordEmailDelivery(first.token, 'accepted', 'setup')
+      assert.deepEqual(await store.requestInitialPasswordRestart(ownerEmail), { status: 'pending' })
+      const issuedAt = clock
+      clock += 60_000
+      const second = await store.requestInitialPasswordRestart(ownerEmail)
+      if (second.status !== 'issued') throw new Error('Expected older unused setup links to remain')
+      clock = issuedAt + 86_400_000
+      assert.deepEqual(await store.confirmInitialPasswordRestart(first.token, randomBytes(16).toString('hex')), { status: 'rejected' })
+      const restarted = createMySqlAdministratorSetup(pool, () => clock)
+      const confirmation = await restarted.confirmInitialPasswordRestart(second.token, randomBytes(16).toString('hex'))
+      if (confirmation.status !== 'confirmed') throw new Error('Expected independent setup-link confirmation')
+      assert.equal(confirmation.expiresAt, clock + 900_000)
+      assert.deepEqual(await store.confirmInitialPasswordRestart(second.token, randomBytes(16).toString('hex')), { status: 'rejected' })
+      const [row] = await owner.query<RowDataPacket[]>('SELECT authority_expires_at FROM platform_identity_bootstrap')
+      assert.ok(Number(row[0]?.authority_expires_at) < clock)
+      const [links] = await owner.query<RowDataPacket[]>('SELECT verifier FROM platform_identity_setup_restart_links')
+      assert.deepEqual(links.find(link => Buffer.isBuffer(link.verifier) &&
+        link.verifier.equals(createHash('sha256').update(first.token).digest()))?.verifier, createHash('sha256').update(first.token).digest())
+      clock += 60_000
+    })
+    await t.test('password checks and audit rollback preserve proof; different permissions compete in SQL and establish one Argon2id credential', async () => {
+      const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: 'Example', password: 'local test password' }
+      const authority = await store.authorizeFromTrustedTerminal()
+      if (authority.status !== 'authorized') throw new Error('Expected owner authority')
+      const link = await store.requestInitialPasswordRestart(ownerEmail)
+      if (link.status !== 'issued') throw new Error('Expected setup restart')
+      const marker = randomBytes(16).toString('hex')
+      const confirmed = await store.confirmInitialPasswordRestart(link.token, marker)
+      if (confirmed.status !== 'confirmed') throw new Error('Expected setup permission')
+      assert.deepEqual(await store.establishInitialPassword(authority.secret, confirmed.permission, marker,
+        { ...profile, password: 'blocked test password' }), { status: 'blocked-password' })
+      const unavailable = createMySqlAdministratorSetup(pool, () => clock,
+        new SyntheticSetupPasswords(async () => { throw new Error('Injected fixture check failure') }))
+      assert.deepEqual(await unavailable.establishInitialPassword(authority.secret, confirmed.permission, marker, profile),
+        { status: 'password-check-unavailable' })
+      assert.deepEqual(await store.inspectInitialPasswordPermission(confirmed.permission, marker), { email: ownerEmail })
+      const [before] = await owner.query<RowDataPacket[]>('SELECT revision FROM platform_identity_bootstrap')
+      await owner.execute(`INSERT INTO platform_identity_setup_events
+        (id, setup_revision, account_id, event_type, actor_kind, occurred_at)
+        VALUES (?, ?, ?, 'password-established', 'setup-authority', ?)`,
+      [collisionId, Number(before[0]?.revision) + 1, accountId, clock])
+      await assert.rejects(store.establishInitialPassword(authority.secret, confirmed.permission, marker, profile),
+        error => error instanceof SetupPersistenceError && error.kind === 'unavailable')
+      const [rolledBack] = await owner.execute<RowDataPacket[]>('SELECT given_names, password_hash FROM platform_identity_accounts WHERE id = ?', [accountId])
+      assert.equal(rolledBack[0]?.given_names, null)
+      assert.equal(rolledBack[0]?.password_hash, null)
+      assert.deepEqual(await store.inspectInitialPasswordPermission(confirmed.permission, marker), { email: ownerEmail })
+      await owner.execute('DELETE FROM platform_identity_setup_events WHERE id = ?', [collisionId])
+      clock += 60_000
+      const another = await store.requestInitialPasswordRestart(ownerEmail)
+      if (another.status !== 'issued') throw new Error('Expected second setup restart')
+      const otherMarker = randomBytes(16).toString('hex')
+      const other = await store.confirmInitialPasswordRestart(another.token, otherMarker)
+      if (other.status !== 'confirmed') throw new Error('Expected another live permission')
+      assert.deepEqual(await store.inspectInitialPasswordPermission(confirmed.permission, marker), { email: ownerEmail })
+      let prepared = () => {}
+      let release = () => {}
+      const firstPrepared = new Promise<void>(resolve => { prepared = resolve })
+      const bothPrepared = new Promise<void>(resolve => { release = resolve })
+      const firstPasswords = new SyntheticSetupPasswords()
+      const secondPasswords = new SyntheticSetupPasswords()
+      const firstPrepare = firstPasswords.prepare.bind(firstPasswords)
+      const secondPrepare = secondPasswords.prepare.bind(secondPasswords)
+      t.mock.method(firstPasswords, 'prepare', async (input: SyntheticSetupInput) => {
+        const result = await firstPrepare(input)
+        prepared()
+        await bothPrepared
+        return result
+      })
+      t.mock.method(secondPasswords, 'prepare', async (input: SyntheticSetupInput) => {
+        const result = await secondPrepare(input)
+        release()
+        return result
+      })
+      const first = createMySqlAdministratorSetup(pool, () => clock, firstPasswords)
+        .establishInitialPassword(authority.secret, confirmed.permission, marker, profile)
+      await firstPrepared
+      const second = createMySqlAdministratorSetup(pool, () => clock, secondPasswords)
+        .establishInitialPassword(authority.secret, other.permission, otherMarker, profile).finally(release)
+      const outcomes = await Promise.all([first, second])
+      assert.equal(outcomes.filter(result => result.status === 'established').length, 1)
+      assert.equal(outcomes.filter(result => result.status === 'rejected').length, 1)
+      const [account] = await owner.execute<RowDataPacket[]>(`SELECT given_names, first_last_name, second_last_name,
+        password_hash, platform_administrator_granted_at FROM platform_identity_accounts WHERE id = ?`, [accountId])
+      assert.equal(account[0]?.given_names, 'Alex')
+      assert.equal(account[0]?.first_last_name, 'Sample')
+      assert.equal(account[0]?.second_last_name, 'Example')
+      const hash: unknown = account[0]?.password_hash
+      assert.ok(Buffer.isBuffer(hash))
+      assert.equal(await verify(hash.toString(), profile.password), true)
+      assert.equal(account[0]?.platform_administrator_granted_at, null)
+      for (const table of ['platform_identity_initial_setup_permissions', 'platform_identity_setup_restart_links']) {
+        const [live] = await owner.query<RowDataPacket[]>(`SELECT COUNT(*) AS count FROM ${table} WHERE consumed_at IS NULL`)
+        assert.equal(String(live[0]?.count), '0')
+      }
+      assert.equal(await store.inspectInitialPasswordPermission(confirmed.permission, marker), undefined)
+      assert.deepEqual(await store.requestInitialPasswordRestart(ownerEmail), { status: 'pending' })
+      assert.deepEqual(await store.establishInitialPassword(authority.secret, confirmed.permission, marker, profile), { status: 'rejected' })
+      assert.deepEqual(await store.inspect(authority.secret), { status: 'allowed', nextStep: 'authenticator' })
+    })
     await owner.execute(`INSERT INTO platform_identity_totp
       (account_id, encrypted_secret, encryption_key_id, verified_at)
       VALUES (?, ?, 'fictional-test-key', 1000)`, [accountId, Buffer.from('fictional-ciphertext-only')])
@@ -239,6 +343,8 @@ test('isolated MySQL administrator setup transactions', { timeout: 180_000 }, as
           await owner.execute('DELETE FROM platform_identity_initial_setup_permissions WHERE account_id = ?', [accountId])
           await owner.execute('DELETE FROM platform_identity_email_verification_links WHERE account_id = ?', [accountId])
           await owner.execute('DELETE FROM platform_identity_email_verification_state WHERE account_id = ?', [accountId])
+          await owner.execute('DELETE FROM platform_identity_setup_restart_links WHERE account_id = ?', [accountId])
+          await owner.execute('DELETE FROM platform_identity_setup_restart_state WHERE account_id = ?', [accountId])
           await owner.execute(`UPDATE platform_identity_bootstrap SET account_id = NULL, revision = 0,
             authority_account_id = NULL, authority_verifier = NULL, authority_issued_at = NULL,
             authority_expires_at = NULL, completed_at = NULL

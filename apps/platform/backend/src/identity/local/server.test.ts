@@ -20,6 +20,9 @@ function verificationStore(store: Pick<MySqlAdministratorSetup, 'exchangeOwnerCo
     recordEmailDelivery: async () => { throw new Error('Unexpected delivery update') },
     confirmEmailVerification: async () => { throw new Error('Unexpected confirmation') },
     inspectInitialPasswordPermission: async () => { throw new Error('Unexpected readiness check') },
+    requestInitialPasswordRestart: async () => { throw new Error('Unexpected setup restart request') },
+    confirmInitialPasswordRestart: async () => { throw new Error('Unexpected setup restart confirmation') },
+    establishInitialPassword: async () => { throw new Error('Unexpected password setup') },
     ...store,
   }
 }
@@ -175,6 +178,75 @@ test('simulated delivery failures remain neutral, recorded and sanitized', async
   assert.equal((await http.post('email-verification/request', {}, `__Host-ri-admin-setup=${proof}`)).status, 202)
   assert.equal(logs.length, 1)
   assert.equal(JSON.stringify(logs).includes(token), false)
+})
+
+test('setup restart is neutral, synthetic-only and cookie-independent; explicit confirmation sets only password permission', async t => {
+  const marker = 'd'.repeat(32)
+  let requests = 0
+  let confirmations = 0
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'account' } },
+    async requestInitialPasswordRestart(email) {
+      return ++requests === 1 ? { status: 'issued', email, token: proof } : { status: 'pending' }
+    },
+    async recordEmailDelivery(token, outcome, kind) {
+      assert.equal(token, proof); assert.equal(outcome, 'accepted'); assert.equal(kind, 'setup')
+    },
+    async confirmInitialPasswordRestart(token, value) {
+      assert.equal(token, proof); assert.equal(value, marker); confirmations++
+      return { status: 'confirmed', permission: proof, expiresAt: Date.now() + 900_000 }
+    },
+  })
+  assert.equal((await http.post('initial-password/restart/request', { email: 'not-synthetic@invalid.example' })).status, 400)
+  const first = await http.post('initial-password/restart/request', { email: 'owner@example.test' })
+  const unknown = await http.post('initial-password/restart/request', { email: 'unknown@example.test' })
+  assert.equal(first.status, 202)
+  assert.deepEqual(await first.json(), await unknown.json())
+  assert.equal((await fetch(`${http.url}/administrator-setup/initial-password/restart/confirm`)).status, 404)
+  assert.equal(confirmations, 0)
+  const confirmed = await http.post('initial-password/restart/confirm', { token: proof, marker })
+  assert.equal(confirmed.status, 204)
+  assert.match(confirmed.headers.get('set-cookie') ?? '', /^__Host-ri-admin-initial-password=/)
+  assert.equal((confirmed.headers.get('set-cookie') ?? '').includes('__Host-ri-admin-setup='), false)
+})
+
+test('password endpoint requires both distinct cookies and fixtures; known preparation failures are retryable, unknown writes are not', async t => {
+  t.mock.method(console, 'error', () => {})
+  const marker = 'd'.repeat(32)
+  const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '', password: 'local test password' }
+  let outcome: Awaited<ReturnType<MySqlAdministratorSetup['establishInitialPassword']>> = { status: 'established' }
+  let fail = false
+  let calls = 0
+  const http = await fixture(t, {
+    async exchangeOwnerCode() { return { status: 'rejected', reason: 'invalid-authority' } },
+    async inspect() { return { status: 'allowed', nextStep: 'account' } },
+    async establishInitialPassword(owner, permission, flow, input) {
+      assert.equal(owner, proof); assert.equal(permission, proof); assert.equal(flow, marker)
+      assert.deepEqual(input, profile); calls++
+      if (fail) throw new Error('Injected unknown commit')
+      return outcome
+    },
+  })
+  const body = { ...profile, marker }
+  const ownerCookie = `__Host-ri-admin-setup=${proof}`
+  const passwordCookie = `__Host-ri-admin-initial-password=${proof}`
+  const cookies = `${ownerCookie}; ${passwordCookie}`
+  assert.equal((await http.post('initial-password/complete', body, ownerCookie)).status, 403)
+  assert.equal((await http.post('initial-password/complete', body, passwordCookie)).status, 403)
+  assert.equal((await http.post('initial-password/complete', { ...body, password: 'unapproved fictional value' }, cookies)).status, 400)
+  assert.equal(calls, 0)
+  for (const status of ['blocked-password', 'password-check-unavailable', 'busy', 'established'] as const) {
+    outcome = { status }
+    const response = await http.post('initial-password/complete', body, cookies)
+    assert.equal(response.status, { 'blocked-password': 422, 'password-check-unavailable': 503, busy: 429, established: 204 }[status])
+    if (status === 'established') assert.match(response.headers.get('set-cookie') ?? '', /Max-Age=0.*Secure; HttpOnly; SameSite=Strict/)
+    if (status === 'password-check-unavailable') assert.equal((await response.json()).code, status)
+  }
+  fail = true
+  const unknown = await http.post('initial-password/complete', body, cookies)
+  assert.equal(unknown.status, 503)
+  assert.equal('code' in await unknown.json(), false)
 })
 
 test('private owner-code file is generated once and refuses shared permissions or symlinks', async t => {

@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { matchesCode, readJsonObject, respondJson } from '../../local/httpUtils.js'
 import { SimulatedVerificationInbox } from '../../registration/local/memoryAdapters.js'
 import { SetupPersistenceError, type MySqlAdministratorSetup } from '../mysqlAdministratorSetup.js'
+import { isSyntheticSetupInput } from './setupPasswords.js'
 
 export const OWNER_SETUP_FRONTEND_ORIGIN = 'http://127.0.0.1:4181'
 const COOKIE = '__Host-ri-admin-setup'
@@ -9,8 +10,12 @@ const PASSWORD_COOKIE = '__Host-ri-admin-initial-password'
 const EMAIL_REQUEST = '/administrator-setup/email-verification/request'
 const EMAIL_CONFIRM = '/administrator-setup/email-verification/confirm'
 const PASSWORD_READINESS = '/administrator-setup/initial-password/readiness'
+const PASSWORD_COMPLETE = '/administrator-setup/initial-password/complete'
+const RESTART_REQUEST = '/administrator-setup/initial-password/restart/request'
+const RESTART_CONFIRM = '/administrator-setup/initial-password/restart/confirm'
 export type OwnerSetupStore = Pick<MySqlAdministratorSetup, 'exchangeOwnerCode' | 'inspect' |
-  'requestEmailVerification' | 'recordEmailDelivery' | 'confirmEmailVerification' | 'inspectInitialPasswordPermission'>
+  'requestEmailVerification' | 'recordEmailDelivery' | 'confirmEmailVerification' | 'inspectInitialPasswordPermission' |
+  'requestInitialPasswordRestart' | 'confirmInitialPasswordRestart' | 'establishInitialPassword'>
 
 function setupCookie(header: string | undefined, name = COOKIE): string | undefined {
   const matches = (header ?? '').split(';').map(part => part.trim()).filter(part => part.startsWith(`${name}=`))
@@ -55,7 +60,8 @@ export function createOwnerSetupTestServer(
         return respondJson(response, 200, { nextStep: result.nextStep })
       }
       if (request.method !== 'POST' || !request.url ||
-          !['/administrator-setup/owner-code/exchange', EMAIL_REQUEST, EMAIL_CONFIRM, PASSWORD_READINESS].includes(request.url)) {
+          !['/administrator-setup/owner-code/exchange', EMAIL_REQUEST, EMAIL_CONFIRM, PASSWORD_READINESS,
+            PASSWORD_COMPLETE, RESTART_REQUEST, RESTART_CONFIRM].includes(request.url)) {
         return respondJson(response, 404, { error: 'Not found' })
       }
       if (request.headers.origin !== OWNER_SETUP_FRONTEND_ORIGIN) {
@@ -76,26 +82,60 @@ export function createOwnerSetupTestServer(
         return respondJson(response, 400, { error: 'Invalid request' })
       }
       const input = await readJsonObject(request)
-      if (request.url === EMAIL_REQUEST) {
-        if (!input || Object.keys(input).length !== 0) return respondJson(response, 400, { error: 'Invalid request' })
+      if (request.url === EMAIL_REQUEST || request.url === RESTART_REQUEST) {
+        const restarting = request.url === RESTART_REQUEST
+        if (!input || (restarting
+          ? Object.keys(input).length !== 1 || typeof input.email !== 'string' || input.email.length > 77 ||
+            !/^[^\s@]+@example\.test$/i.test(input.email)
+          : Object.keys(input).length !== 0)) return respondJson(response, 400, { error: 'Use only a synthetic example.test address and the documented fields' })
         const proof = setupCookie(request.headers.cookie)
-        const result = proof ? await store.requestEmailVerification(proof) : undefined
+        const result = restarting && typeof input.email === 'string'
+          ? await store.requestInitialPasswordRestart(input.email)
+          : proof ? await store.requestEmailVerification(proof) : undefined
         if (!result || result.status === 'rejected') return respondJson(response, 403, { error: 'Setup unavailable' })
         if (result.status === 'issued') {
           let delivered = false
           try {
-            await inbox.send(result.email, 'verification', result.token)
+            await inbox.send(result.email, restarting ? 'setup' : 'verification', result.token)
             delivered = true
           } catch {
             console.error('Simulated administrator verification delivery failed; no message or secret is logged')
           }
-          await store.recordEmailDelivery(result.token, delivered ? 'accepted' : 'failed')
+          await store.recordEmailDelivery(result.token, delivered ? 'accepted' : 'failed', restarting ? 'setup' : 'verification')
         }
-        return respondJson(response, 202, { message: 'If this account needs verification, a message may be available in the test inbox.' })
+        return respondJson(response, 202, { message: restarting
+          ? 'If this account needs initial setup, a message may be available in the test inbox.'
+          : 'If this account needs verification, a message may be available in the test inbox.' })
       }
-      if (request.url === EMAIL_CONFIRM || request.url === PASSWORD_READINESS) {
+      if (request.url === PASSWORD_COMPLETE) {
+        if (!input || typeof input.marker !== 'string' || !/^[a-f0-9]{32}$/.test(input.marker)) {
+          return respondJson(response, 400, { error: 'Invalid request' })
+        }
+        const { marker, ...profile } = input
+        if (!isSyntheticSetupInput(profile)) return respondJson(response, 400, { error: 'Use the specified fictional test values' })
+        const proof = setupCookie(request.headers.cookie)
+        const permission = setupCookie(request.headers.cookie, PASSWORD_COOKIE)
+        if (!proof || !permission) return respondJson(response, 403, { error: 'Setup unavailable' })
+        const result = await store.establishInitialPassword(proof, permission, marker, profile)
+        if (result.status === 'rejected') return respondJson(response, 403, { error: 'Setup unavailable' })
+        if (result.status === 'invalid-input') return respondJson(response, 400, { error: 'Use the specified fictional test values' })
+        if (result.status === 'blocked-password') return respondJson(response, 422, { error: 'Test password blocked; permission was not consumed by this request' })
+        if (result.status === 'busy') {
+          response.setHeader('Retry-After', '60')
+          return respondJson(response, 429, { error: 'Password preparation busy; no automatic retry' })
+        }
+        if (result.status === 'password-check-unavailable' || result.status === 'hash-unavailable') {
+          console.error('Synthetic password preparation failed; no submitted data is logged.', result.status)
+          return respondJson(response, 503, { error: 'Password preparation unavailable; this request did not consume permission', code: result.status })
+        }
+        response.writeHead(204, {
+          'Set-Cookie': `${PASSWORD_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict`,
+        })
+        return response.end()
+      }
+      if (request.url === EMAIL_CONFIRM || request.url === RESTART_CONFIRM || request.url === PASSWORD_READINESS) {
         if (!input || typeof input.marker !== 'string' || !/^[a-f0-9]{32}$/.test(input.marker) ||
-            Object.keys(input).some(key => key !== 'marker' && (request.url !== EMAIL_CONFIRM || key !== 'token'))) {
+            Object.keys(input).some(key => key !== 'marker' && (request.url === PASSWORD_READINESS || key !== 'token'))) {
           return respondJson(response, 400, { error: 'Invalid request' })
         }
         if (request.url === PASSWORD_READINESS) {
@@ -106,7 +146,9 @@ export function createOwnerSetupTestServer(
         if (typeof input.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(input.token)) {
           return respondJson(response, 400, { error: 'Invalid request' })
         }
-        const confirmed = await store.confirmEmailVerification(input.token, input.marker)
+        const confirmed = request.url === RESTART_CONFIRM
+          ? await store.confirmInitialPasswordRestart(input.token, input.marker)
+          : await store.confirmEmailVerification(input.token, input.marker)
         if (confirmed.status !== 'confirmed') return respondJson(response, 400, { error: 'Link unavailable' })
         if (confirmed.expiresAt <= now() || !Number.isFinite(new Date(confirmed.expiresAt).getTime())) throw new Error('Invalid permission expiry')
         response.writeHead(204, {

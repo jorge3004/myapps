@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
+import { verify } from 'argon2'
+import { SyntheticSetupPasswords } from './local/setupPasswords.js'
 import { MySqlAdministratorSetup, SetupPersistenceError, type SetupSqlConnection } from './mysqlAdministratorSetup.js'
 import {
   assertRestrictedSetupTestGrants, setupTestConfiguration, setupTestConnectionFailure, setupTestTransportOptions,
@@ -9,7 +11,7 @@ import {
 const secret = 'a'.repeat(43)
 const accountId = '00000000-0000-4000-8000-000000000001'
 
-function fixture() {
+function fixture(passwords = new SyntheticSetupPasswords()) {
   const rows: Record<string, Record<string, unknown>[]> = {
     platform_identity_bootstrap: [{
       account_id: accountId, revision: '1', completed_at: null,
@@ -33,6 +35,8 @@ function fixture() {
     platform_identity_email_verification_state: [],
     platform_identity_email_verification_links: [],
     platform_identity_initial_setup_permissions: [],
+    platform_identity_setup_restart_state: [],
+    platform_identity_setup_restart_links: [],
   }
   const writes: { sql: string; values: unknown[] }[] = []
   const calls: string[] = []
@@ -69,7 +73,7 @@ function fixture() {
   }
   return {
     rows, writes, calls, connection,
-    store: new MySqlAdministratorSetup(async () => connection, () => time),
+    store: new MySqlAdministratorSetup(async () => connection, () => time, passwords),
     failAtWrite: (value: number) => { failWrite = value },
     conflictAtWrite: (value: number) => { conflictWrite = value },
     failCommit: () => { commitFails = true },
@@ -85,6 +89,7 @@ function persistenceFailure(kind: SetupPersistenceError['kind']) {
 
 const emailToken = 'v'.repeat(43)
 const marker = 'c'.repeat(32)
+const profile = { givenNames: 'Alex', firstLastName: 'Sample', secondLastName: '', password: 'local test password' }
 function pendingEmail() {
   const f = fixture()
   Object.assign(f.rows.platform_identity_accounts?.[0] ?? {}, {
@@ -96,6 +101,129 @@ function pendingEmail() {
   }]
   return f
 }
+
+function pendingPassword(passwords?: SyntheticSetupPasswords) {
+  const f = fixture(passwords)
+  Object.assign(f.rows.platform_identity_accounts?.[0] ?? {}, { password_hash: null, password_established_at: null })
+  f.rows.platform_identity_initial_setup_permissions = [{
+    account_id: accountId, email_lookup: Buffer.from('owner@example.test'), marker: Buffer.from(marker, 'hex'),
+    issued_at: 1000, expires_at: 901000, consumed_at: null,
+  }]
+  f.rows.platform_identity_setup_restart_links = [{
+    account_id: accountId, email_lookup: Buffer.from('owner@example.test'), issued_at: 1000, expires_at: 86401000, consumed_at: null,
+  }]
+  return f
+}
+
+test('synthetic password preparation enforces fixtures, Argon2id parameters and unique salts; failures never produce hashes', async () => {
+  const passwords = new SyntheticSetupPasswords()
+  assert.deepEqual(await passwords.prepare({ ...profile, password: 'not an allowed credential' }), { status: 'invalid-input' })
+  assert.deepEqual(await passwords.prepare({ ...profile, password: 'blocked test password' }), { status: 'blocked-password' })
+  const first = await passwords.prepare(profile)
+  const second = await passwords.prepare(profile)
+  if (first.status !== 'prepared' || second.status !== 'prepared') throw new Error('Expected fictional hashes')
+  assert.match(first.hash.toString(), /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
+  assert.equal(first.hash.equals(second.hash), false)
+  assert.equal(await verify(first.hash.toString(), profile.password), true)
+  assert.equal(await verify(first.hash.toString(), 'different fictional password'), false)
+  const unavailable = new SyntheticSetupPasswords(async () => { throw new Error('Injected check outage') })
+  assert.deepEqual(await unavailable.prepare(profile), { status: 'password-check-unavailable' })
+  let release = () => {}
+  const delayed = new SyntheticSetupPasswords(() => new Promise<boolean>(resolve => { release = () => resolve(true) }))
+  const pending = delayed.prepare(profile)
+  assert.deepEqual(await new SyntheticSetupPasswords().prepare(profile), { status: 'busy' })
+  release()
+  assert.equal((await pending).status, 'prepared')
+})
+
+test('restart requests remain neutral and confirmations consume only their link without renewing owner authority', async () => {
+  const f = pendingPassword()
+  assert.deepEqual(await f.store.requestInitialPasswordRestart('unknown@example.test'), { status: 'pending' })
+  assert.equal(f.writes.length, 0)
+  const issued = await f.store.requestInitialPasswordRestart('OWNER@example.test')
+  if (issued.status !== 'issued') throw new Error('Expected restart link')
+  const insert = f.writes.find(write => write.sql.includes('INSERT INTO platform_identity_setup_restart_links'))
+  assert.deepEqual(insert?.values, [createHash('sha256').update(issued.token).digest(), accountId,
+    Buffer.from('owner@example.test'), 1500, 86401500])
+  f.rows.platform_identity_setup_restart_state = [{ last_request_at: 1500 }]
+  assert.deepEqual(await f.store.requestInitialPasswordRestart('owner@example.test'), { status: 'pending' })
+  f.setTime(2000)
+  const confirmation = await f.store.confirmInitialPasswordRestart(emailToken, marker)
+  if (confirmation.status !== 'confirmed') throw new Error('Expected permission despite expired owner authority')
+  assert.equal(confirmation.expiresAt, 902000)
+  const bootstrap = f.writes.find(write => write.sql.includes('UPDATE platform_identity_bootstrap'))
+  assert.deepEqual(bootstrap?.values.slice(3, 5), [1000, 2000])
+  assert.equal(f.writes.some(write => /UPDATE platform_identity_initial_setup_permissions/.test(write.sql)), false)
+  for (const change of [{ consumed_at: 1500 }, { email_lookup: Buffer.from('other@example.test') }]) {
+    const invalid = pendingPassword()
+    Object.assign(invalid.rows.platform_identity_setup_restart_links?.[0] ?? {}, change)
+    assert.deepEqual(await invalid.store.confirmInitialPasswordRestart(emailToken, marker), { status: 'rejected' })
+    assert.equal(invalid.writes.length, 0)
+  }
+  const expired = pendingPassword()
+  expired.setTime(86401000)
+  assert.deepEqual(await expired.store.confirmInitialPasswordRestart(emailToken, marker), { status: 'rejected' })
+})
+
+test('password enrollment hashes outside transactions and atomically saves names, invalidates all proof and audits without granting access', async () => {
+  const f = pendingPassword(new SyntheticSetupPasswords(async () => {
+    assert.equal(f.calls.at(-1), 'release')
+    return true
+  }))
+  assert.deepEqual(await f.store.establishInitialPassword(secret, emailToken, marker, profile), { status: 'established' })
+  assert.equal(f.writes.length, 6)
+  assert.deepEqual(f.writes[0]?.values.slice(0, 3), ['Alex', 'Sample', null])
+  const hash = f.writes[0]?.values[3]
+  assert.ok(Buffer.isBuffer(hash))
+  assert.equal(await verify(hash.toString(), profile.password), true)
+  assert.equal(f.writes.filter(write => write.sql.includes('SET consumed_at = ?')).length, 3)
+  assert.equal(f.writes.some(write => write.sql.includes('SET platform_administrator_granted_at')), false)
+  assert.equal(JSON.stringify(f.writes).includes(profile.password), false)
+  assert.ok(f.writes.some(write => write.values.includes('password-established')))
+})
+
+test('password enrollment rechecks changed cookies, authority, address, account and exact permission expiry after preparation', async () => {
+  for (const change of ['marker', 'authority', 'email', 'disabled', 'expiry', 'already-set'] as const) {
+    const f = pendingPassword(new SyntheticSetupPasswords(async () => {
+      const account = f.rows.platform_identity_accounts?.[0]
+      const permission = f.rows.platform_identity_initial_setup_permissions?.[0]
+      const bootstrap = f.rows.platform_identity_bootstrap?.[0]
+      assert.ok(account && permission && bootstrap)
+      if (change === 'marker') permission.marker = Buffer.alloc(16, 0)
+      if (change === 'authority') bootstrap.authority_verifier = Buffer.alloc(32, 0)
+      if (change === 'email') { account.email = 'other@example.test'; account.email_lookup = Buffer.from('other@example.test') }
+      if (change === 'disabled') account.enabled = 0
+      if (change === 'expiry') { bootstrap.authority_expires_at = 2_000_000; f.setTime(901000) }
+      if (change === 'already-set') { account.password_hash = Buffer.from('other-fictional-hash'); account.password_established_at = 1000 }
+      return true
+    }))
+    assert.deepEqual(await f.store.establishInitialPassword(secret, emailToken, marker, profile), { status: 'rejected' }, change)
+    assert.equal(f.writes.length, 0, change)
+  }
+  const noAuthority = pendingPassword()
+  assert.deepEqual(await noAuthority.store.establishInitialPassword('bad', emailToken, marker, profile), { status: 'rejected' })
+  assert.deepEqual(await noAuthority.store.establishInitialPassword(secret, emailToken, 'd'.repeat(32), profile), { status: 'rejected' })
+  const blocked = pendingPassword()
+  assert.deepEqual(await blocked.store.establishInitialPassword(secret, emailToken, marker,
+    { ...profile, password: 'blocked test password' }), { status: 'blocked-password' })
+  assert.equal(blocked.writes.length, 0)
+})
+
+test('every password write and restart audit failure rolls back; unknown commit never reports enrollment success', async () => {
+  for (let write = 1; write <= 6; write++) {
+    const f = pendingPassword()
+    f.failAtWrite(write)
+    await assert.rejects(f.store.establishInitialPassword(secret, emailToken, marker, profile), persistenceFailure('unavailable'))
+    assert.deepEqual(f.calls.slice(-2), ['rollback', 'release'])
+  }
+  const unknown = pendingPassword(new SyntheticSetupPasswords(async () => { unknown.failCommit(); return true }))
+  await assert.rejects(unknown.store.establishInitialPassword(secret, emailToken, marker, profile), persistenceFailure('commit-unknown'))
+  assert.equal(unknown.writes.length, 6)
+  const restart = pendingPassword()
+  restart.failAtWrite(4)
+  await assert.rejects(restart.store.confirmInitialPasswordRestart(emailToken, marker), persistenceFailure('unavailable'))
+  assert.deepEqual(restart.calls.slice(-2), ['rollback', 'release'])
+})
 
 test('email request persists only a verifier and enforces durable resend timing and current owner authority', async () => {
   const f = pendingEmail()

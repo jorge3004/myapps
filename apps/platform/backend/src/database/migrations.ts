@@ -37,6 +37,9 @@ const catalog = [
     'platform_identity_email_verification_state', 'platform_identity_email_verification_links',
     'platform_identity_initial_setup_permissions',
   ] },
+  { name: '005-initial-password-setup.sql', tables: [
+    'platform_identity_setup_restart_state', 'platform_identity_setup_restart_links',
+  ] },
 ] as const
 
 const historyTable = 'platform_schema_migrations'

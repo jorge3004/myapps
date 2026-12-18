@@ -5,6 +5,8 @@ import {
   acknowledgeInitialAdministratorRecoveryCode,
   authorizeInitialAdministratorSetup,
   completeInitialAdministratorSetup,
+  confirmInitialAdministratorSetupRestart,
+  establishInitialAdministratorPassword,
   exchangeInitialAdministratorOwnerCode,
   inspectInitialAdministratorSetup,
   issueInitialAdministratorOwnerCode,
@@ -12,6 +14,7 @@ import {
   type AdministratorSetupState,
   type SetupOwnerCode,
 } from './administratorSetup.js'
+import { isSyntheticSetupInput, SyntheticSetupPasswords, type SyntheticSetupInput } from './local/setupPasswords.js'
 
 type SqlValue = string | number | Buffer | null
 type SqlRow = Readonly<Record<string, unknown>>
@@ -178,6 +181,17 @@ function liveEmailProof(row: SqlRow, accountId: string, lookup: Buffer, time: nu
     timestamp(row.consumed_at, time) === null && time < expiresAt
 }
 
+async function insertInitialPasswordPermission(
+  connection: SetupSqlConnection, accountId: string, lookup: Buffer, marker: string, time: number,
+): Promise<{ permission: string; expiresAt: number }> {
+  const permission = randomBytes(32).toString('base64url')
+  const expiresAt = integer(time + PERMISSION_LIFETIME)
+  await writeOne(connection, `INSERT INTO platform_identity_initial_setup_permissions
+    (verifier, account_id, email_lookup, marker, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  [createHash('sha256').update(permission).digest(), accountId, lookup, Buffer.from(marker, 'hex'), time, expiresAt])
+  return { permission, expiresAt }
+}
+
 type SetupChange = Extract<ReturnType<typeof completeInitialAdministratorSetup>, { status: 'changed' }>
 
 async function saveBootstrap(connection: SetupSqlConnection, change: SetupChange): Promise<void> {
@@ -197,7 +211,8 @@ async function saveBootstrap(connection: SetupSqlConnection, change: SetupChange
 async function recordEvent(
   connection: SetupSqlConnection,
   change: SetupChange,
-  event: 'authority-issued' | 'recovery-code-saved' | 'setup-completed' | 'owner-code-issued' | 'owner-code-exchanged' | 'email-verified',
+  event: 'authority-issued' | 'recovery-code-saved' | 'setup-completed' | 'owner-code-issued' | 'owner-code-exchanged' |
+    'email-verified' | 'setup-link-confirmed' | 'password-established',
   now: number,
 ): Promise<void> {
   await writeOne(connection, `INSERT INTO platform_identity_setup_events
@@ -207,7 +222,7 @@ async function recordEvent(
     event === 'authority-issued' ? 'trusted-terminal'
       : event === 'owner-code-issued' ? 'owner-provisioning'
       : event === 'owner-code-exchanged' ? 'owner-code'
-      : event === 'email-verified' ? 'email-link' : 'setup-authority', now,
+      : event === 'email-verified' || event === 'setup-link-confirmed' ? 'email-link' : 'setup-authority', now,
     event === 'recovery-code-saved' ? change.state.recoveryCode?.generation ?? invalid() : null,
   ])
 }
@@ -216,6 +231,7 @@ export class MySqlAdministratorSetup {
   constructor(
     private readonly connect: () => Promise<SetupSqlConnection>,
     private readonly now: () => number = Date.now,
+    private readonly passwords: SyntheticSetupPasswords = new SyntheticSetupPasswords(),
   ) {}
 
   private async transaction<T>(work: (connection: SetupSqlConnection) => Promise<T>): Promise<T> {
@@ -301,10 +317,11 @@ export class MySqlAdministratorSetup {
     })
   }
 
-  async recordEmailDelivery(token: string, outcome: 'accepted' | 'failed'): Promise<void> {
+  async recordEmailDelivery(token: string, outcome: 'accepted' | 'failed', kind: 'verification' | 'setup' = 'verification'): Promise<void> {
     if (!TOKEN.test(token)) return invalid()
     await this.transaction(async connection => {
-      await writeOne(connection, `UPDATE platform_identity_email_verification_links SET delivery_state = ?
+      const table = kind === 'verification' ? 'platform_identity_email_verification_links' : 'platform_identity_setup_restart_links'
+      await writeOne(connection, `UPDATE ${table} SET delivery_state = ?
         WHERE verifier = ? AND delivery_state = 'pending'`, [outcome, createHash('sha256').update(token).digest()])
     })
   }
@@ -328,18 +345,14 @@ export class MySqlAdministratorSetup {
       if (!link || !liveEmailProof(link, accountId, lookup, time, LINK_LIFETIME)) return { status: 'rejected' }
       const change = verifyInitialAdministratorEmail(state, time)
       if (change.status !== 'changed') return { status: 'rejected' }
-      const permission = randomBytes(32).toString('base64url')
-      const expiresAt = integer(time + PERMISSION_LIFETIME)
       await writeOne(connection, `UPDATE platform_identity_accounts SET email_verified_at = ?
         WHERE id = ? AND email_verified_at IS NULL AND password_hash IS NULL AND enabled = 1`, [time, accountId])
       await connection.write(`UPDATE platform_identity_email_verification_links SET consumed_at = ?
         WHERE account_id = ? AND consumed_at IS NULL`, [time, accountId])
-      await writeOne(connection, `INSERT INTO platform_identity_initial_setup_permissions
-        (verifier, account_id, email_lookup, marker, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [createHash('sha256').update(permission).digest(), accountId, lookup, Buffer.from(marker, 'hex'), time, expiresAt])
+      const proof = await insertInitialPasswordPermission(connection, accountId, lookup, marker, time)
       await saveBootstrap(connection, change)
       await recordEvent(connection, change, 'email-verified', time)
-      return { status: 'confirmed', permission, expiresAt }
+      return { status: 'confirmed', ...proof }
     })
   }
 
@@ -359,6 +372,101 @@ export class MySqlAdministratorSetup {
       if (!row || !liveEmailProof(row, state.account.id, lookup, time, PERMISSION_LIFETIME) ||
           !(binary(row.marker, 16) ?? invalid()).equals(Buffer.from(marker, 'hex'))) return undefined
       return { email }
+    })
+  }
+
+  async requestInitialPasswordRestart(email: string): Promise<
+    { status: 'issued'; email: string; token: string } | { status: 'pending' }
+  > {
+    if (email.length > 77 || !/^[^\s@]+@example\.test$/i.test(email)) return invalid()
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (state.completedAt !== null || !state.account?.enabled || !state.account.emailVerified ||
+          state.account.passwordEstablished || state.account.platformAdministrator) return { status: 'pending' }
+      const { email: designatedEmail, lookup } = await accountEmail(connection, state.account.id)
+      if (!lookup.equals(Buffer.from(email.toLowerCase()))) return { status: 'pending' }
+      const previous = optionalRow(await connection.read(
+        'SELECT last_request_at FROM platform_identity_setup_restart_state WHERE account_id = ? FOR UPDATE', [state.account.id],
+      ))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      const lastRequest = previous ? timestamp(previous.last_request_at, time) ?? invalid() : null
+      if (previous) {
+        await connection.write('UPDATE platform_identity_setup_restart_state SET last_request_at = ? WHERE account_id = ?', [time, state.account.id])
+      } else {
+        await writeOne(connection, 'INSERT INTO platform_identity_setup_restart_state (account_id, last_request_at) VALUES (?, ?)', [state.account.id, time])
+      }
+      if (lastRequest !== null && time - lastRequest < 60_000) return { status: 'pending' }
+      const token = randomBytes(32).toString('base64url')
+      await writeOne(connection, `INSERT INTO platform_identity_setup_restart_links
+        (verifier, account_id, email_lookup, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+      [createHash('sha256').update(token).digest(), state.account.id, lookup, time, integer(time + LINK_LIFETIME)])
+      return { status: 'issued', email: designatedEmail, token }
+    })
+  }
+
+  async confirmInitialPasswordRestart(token: string, marker: string): Promise<
+    { status: 'confirmed'; permission: string; expiresAt: number } | { status: 'rejected' }
+  > {
+    if (!TOKEN.test(token) || !MARKER.test(marker)) return { status: 'rejected' }
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      const eligible = confirmInitialAdministratorSetupRestart(state, loadedAt)
+      if (eligible.status !== 'changed' || !state.account) return { status: 'rejected' }
+      const { lookup } = await accountEmail(connection, state.account.id)
+      const link = optionalRow(await connection.read(
+        'SELECT * FROM platform_identity_setup_restart_links WHERE verifier = ? FOR UPDATE',
+        [createHash('sha256').update(token).digest()],
+      ))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      if (!link || !liveEmailProof(link, state.account.id, lookup, time, LINK_LIFETIME)) return { status: 'rejected' }
+      const change = confirmInitialAdministratorSetupRestart(state, time)
+      if (change.status !== 'changed') return { status: 'rejected' }
+      await writeOne(connection, `UPDATE platform_identity_setup_restart_links SET consumed_at = ?
+        WHERE verifier = ? AND consumed_at IS NULL`, [time, createHash('sha256').update(token).digest()])
+      const proof = await insertInitialPasswordPermission(connection, state.account.id, lookup, marker, time)
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, 'setup-link-confirmed', time)
+      return { status: 'confirmed', ...proof }
+    })
+  }
+
+  async establishInitialPassword(secret: string, permission: string, marker: string, input: SyntheticSetupInput): Promise<
+    { status: 'established' | 'rejected' } | Exclude<Awaited<ReturnType<SyntheticSetupPasswords['prepare']>>, { status: 'prepared' }>
+  > {
+    if (!isSyntheticSetupInput(input)) return { status: 'invalid-input' }
+    const profile = { ...input }
+    if ((await this.inspect(secret)).status !== 'allowed' ||
+        !await this.inspectInitialPasswordPermission(permission, marker)) return { status: 'rejected' }
+    const prepared = await this.passwords.prepare(profile)
+    if (prepared.status !== 'prepared') return prepared
+    return this.transaction(async connection => {
+      const { state, time: loadedAt } = await loadState(connection, this.now)
+      if (!state.account) return { status: 'rejected' }
+      const { lookup } = await accountEmail(connection, state.account.id)
+      const row = optionalRow(await connection.read(
+        'SELECT * FROM platform_identity_initial_setup_permissions WHERE verifier = ? FOR UPDATE',
+        [createHash('sha256').update(permission).digest()],
+      ))
+      const time = integer(this.now())
+      if (time < loadedAt) return invalid()
+      const change = establishInitialAdministratorPassword(state, secret, time)
+      if (change.status !== 'changed' || !row ||
+          !liveEmailProof(row, state.account.id, lookup, time, PERMISSION_LIFETIME) ||
+          !(binary(row.marker, 16) ?? invalid()).equals(Buffer.from(marker, 'hex'))) return { status: 'rejected' }
+      await writeOne(connection, `UPDATE platform_identity_accounts
+        SET given_names = ?, first_last_name = ?, second_last_name = ?, password_hash = ?, password_established_at = ?
+        WHERE id = ? AND enabled = 1 AND email_verified_at IS NOT NULL AND password_hash IS NULL
+          AND password_established_at IS NULL AND email_lookup = ? AND platform_administrator_granted_at IS NULL`,
+      [profile.givenNames, profile.firstLastName, profile.secondLastName || null, prepared.hash, time, state.account.id, lookup])
+      for (const table of ['platform_identity_initial_setup_permissions', 'platform_identity_setup_restart_links',
+        'platform_identity_email_verification_links']) {
+        await connection.write(`UPDATE ${table} SET consumed_at = ? WHERE account_id = ? AND consumed_at IS NULL`, [time, state.account.id])
+      }
+      await saveBootstrap(connection, change)
+      await recordEvent(connection, change, 'password-established', time)
+      return { status: 'established' }
     })
   }
 
@@ -480,7 +588,9 @@ export class MySqlAdministratorSetup {
   }
 }
 
-export function createMySqlAdministratorSetup(pool: Pool, now: () => number = Date.now): MySqlAdministratorSetup {
+export function createMySqlAdministratorSetup(
+  pool: Pool, now: () => number = Date.now, passwords: SyntheticSetupPasswords = new SyntheticSetupPasswords(),
+): MySqlAdministratorSetup {
   return new MySqlAdministratorSetup(async () => {
     const connection = await pool.getConnection()
     try {
@@ -498,5 +608,5 @@ export function createMySqlAdministratorSetup(pool: Pool, now: () => number = Da
       release: () => connection.release(),
       destroy: () => connection.destroy(),
     }
-  }, now)
+  }, now, passwords)
 }

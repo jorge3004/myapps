@@ -8,11 +8,11 @@ type Step = typeof steps[number]
 const copy = {
   en: {
     title: 'First administrator setup', intro: 'Enter the one-time owner code from your private backend configuration.',
-    warning: 'Isolated database checkpoint. Use only its test owner code, never a password or a production code.',
+    warning: 'Isolated database checkpoint. Use only its private test codes and documented fictional profile/password. Never enter real credentials.',
     code: 'One-time owner code', submit: 'Authorize setup', checking: 'Checking setup...',
     ready: 'Owner authorization confirmed', progress: 'Next required step:',
     lifetime: 'Authorization ends 30 minutes after private provisioning. Opening this page does not renew it.',
-    blocked: 'Owner-code entry and email verification are connected to the database. Password, authenticator and recovery enrollment are not connected yet. No administrator access or sign-in has been created.',
+    blocked: 'Owner-code entry, email verification and fictional-data password setup use the database. Authenticator and recovery-code enrollment are not connected yet. No administrator access or sign-in has been created.',
     invalid: 'Enter the 64-character owner code from the private backend file.',
     rejected: 'Setup is unavailable. The code may be invalid, expired or already used, or setup may already be closed. Reauthorization must happen privately, not through this page.',
     failed: 'The result could not be confirmed. Check current setup status before submitting again.',
@@ -24,11 +24,11 @@ const copy = {
   },
   es: {
     title: 'Configuración del primer administrador', intro: 'Ingresa el código de propietario de un solo uso desde la configuración privada del backend.',
-    warning: 'Prueba con base de datos aislada. Usa solo su código de propietario de prueba, nunca una contraseña ni un código de producción.',
+    warning: 'Prueba con base de datos aislada. Usa solo sus códigos privados de prueba y el perfil/contraseña ficticios documentados. Nunca ingreses credenciales reales.',
     code: 'Código de propietario de un solo uso', submit: 'Autorizar configuración', checking: 'Comprobando configuración...',
     ready: 'Autorización del propietario confirmada', progress: 'Siguiente paso requerido:',
     lifetime: 'La autorización termina 30 minutos después de su emisión privada. Abrir esta página no la renueva.',
-    blocked: 'La entrada del código y la verificación de correo están conectadas a la base de datos. La contraseña, el autenticador y la recuperación aún no están conectados. No se creó acceso de administrador ni una sesión de inicio.',
+    blocked: 'La entrada del código, la verificación de correo y la contraseña ficticia usan la base de datos. El autenticador y el código de recuperación aún no están conectados. No se creó acceso de administrador ni una sesión de inicio.',
     invalid: 'Ingresa el código de propietario de 64 caracteres del archivo privado del backend.',
     rejected: 'La configuración no está disponible. El código puede ser inválido, estar vencido o usado, o la configuración ya está cerrada. La reautorización debe hacerse en privado, no desde esta página.',
     failed: 'No se pudo confirmar el resultado. Comprueba el estado actual antes de volver a enviar.',
@@ -40,6 +40,15 @@ const copy = {
   },
 } as const
 type Failure = '' | 'invalid' | 'rejected' | 'failed' | 'cookie' | 'limited'
+
+function currentLink(): { kind: 'verification' | 'setup'; token: string } | null {
+  const fragment = new URLSearchParams(window.location.hash.slice(1))
+  const verification = fragment.get('verification')
+  const setup = fragment.get('setup')
+  if (verification !== null && setup !== null) return { kind: 'verification', token: '' }
+  return verification !== null ? { kind: 'verification', token: verification }
+    : setup !== null ? { kind: 'setup', token: setup } : null
+}
 
 async function fetchSetupStatus(signal?: AbortSignal): Promise<Step | null> {
   const response = await fetch('/administrator-setup/status', {
@@ -63,7 +72,7 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
   onBack: () => void
 }) {
   const [code, setCode] = useState('')
-  const [verificationToken, setVerificationToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('verification'))
+  const [link, setLink] = useState(currentLink)
   const [nextStep, setNextStep] = useState<Step | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState<Failure>('')
@@ -73,9 +82,9 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
   useEffect(() => { heading.current?.focus() }, [nextStep])
   useEffect(() => {
     const captureLink = () => {
-      const token = new URLSearchParams(window.location.hash.slice(1)).get('verification')
-      if (token === null) return
-      setVerificationToken(token)
+      const next = currentLink()
+      if (next === null) return
+      setLink(next)
       window.history.replaceState(null, '', '/administrator-setup')
     }
     window.addEventListener('hashchange', captureLink)
@@ -148,7 +157,7 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
             <p>{t.warning}</p>
             <p>{t.lifetime}</p>
           </div>
-          {nextStep ? <section role="status"><p>{t.progress} {t[nextStep]}.</p><p>{t.blocked}</p></section> : verificationToken === null && (
+          {nextStep ? <section role="status"><p>{t.progress} {t[nextStep]}.</p><p>{t.blocked}</p></section> : link === null && (
             <form className="sign-in-form" onSubmit={event => { void submit(event) }} noValidate>
               <p>{t.intro}</p>
               <div className="field">
@@ -162,7 +171,9 @@ export function OwnerSetupPage({ language, onLanguageChange, onBack }: {
               <button className="sign-in-button registration-submit" type="submit" disabled={busy}>{busy ? t.checking : t.submit}</button>
             </form>
           )}
-          {(nextStep || verificationToken !== null) && <OwnerEmailVerification key={verificationToken ?? 'request'} token={verificationToken} language={language} authorized={nextStep !== null} />}
+          <OwnerEmailVerification key={link ? `${link.kind}:${link.token}` : 'request'}
+            token={link?.token ?? null} kind={link?.kind ?? 'verification'} language={language} authorized={nextStep !== null}
+            accountComplete={nextStep !== null && nextStep !== 'account'} onPasswordEstablished={() => { setBusy(true); void checkStatus() }} />
           {error && <p className="registration-error" role="alert">{t[error]}</p>}
           <button type="button" className="registration-link" disabled={busy} onClick={() => { setBusy(true); setError(''); void checkStatus() }}>{t.check}</button>
           <button type="button" className="registration-link" disabled={busy} onClick={onBack}>{t.back}</button>
